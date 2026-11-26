@@ -24,6 +24,13 @@ emaster_enable_strict_warnings(test_window)
 add_test(NAME cyclic_window COMMAND test_window)
 
 # 审计容量两段语义：解封之后容量用尽只能计数，不许再分配（P8.5 的修复点）。
+# 传感器样本线格式：往返一致、任何一处不自洽都拒绝、超限拒绝。
+# 新 kind 的意义就是旧客户端遇到它会响亮失败，所以这里把"拒绝"也钉住。
+add_executable(test_wire_sensor unit/observation/test_wire_sensor.c)
+target_link_libraries(test_wire_sensor PRIVATE emaster::observation)
+emaster_enable_strict_warnings(test_wire_sensor)
+add_test(NAME wire_sensor COMMAND test_wire_sensor)
+
 add_executable(test_audit_capacity unit/audit/test_audit_capacity.c)
 target_link_libraries(test_audit_capacity PRIVATE emaster::run_audit)
 emaster_enable_strict_warnings(test_audit_capacity)
