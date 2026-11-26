@@ -483,7 +483,8 @@ sudo bash -c 'ulimit -r unlimited; exec \
 
 | 条件 | 结果 |
 | --- | --- |
-| 记录长度不等于 `24 + 24 × 轴数` | 整条拒收 |
+| `record_bytes` 字段与轴数不自洽（不等于 `24 + 24 × 轴数`） | 整条拒收 |
+| 收到的字节数少于 `record_bytes` | 整条拒收；多出来的尾部字节被忽略 |
 | 提交的轴数不符 | 整条拒收 |
 | 模式与运行方案不符 | 整条拒收 |
 | 单轴目标与当前实际位置相差超过 `external_target_max_offset_millidegrees` | 只拒这一条，其余轴照常 |

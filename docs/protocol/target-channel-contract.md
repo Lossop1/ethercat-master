@@ -50,7 +50,7 @@
 
 ## 4 断供：退化为保持，不是失能
 
-部署键 `external_target_timeout_ms`（默认 **200 ms**，`runtime_config.h:225-228`）到点之后，
+部署键 `external_target_timeout_ms`（默认 **200 ms**，`runtime_config.h:272`）到点之后，
 周期回调返回 `HOLD`：**保持最后一个目标**。它不等于驱动器失能，也不是撤使能
 （[README §9](../../README.md)）。
 
@@ -62,9 +62,14 @@
 上一个目标（`config/README.md` 的 `quantity`）。判据是运行方案为模式声明的量，不是模式号——
 回零声明 `none`，位置声明 `position`，速度声明 `velocity`，力矩声明 `torque`。
 
-**一个部署里的所有轴共用同一个模式**：运行方案只有一个 `selected_mode_id`，主站按它给每一轴取
-同一个模式对象（`src/session/session_plan.c` 的 `find_operation_mode`）。所以断供语义可以按会话
-判一次；"一半轴保持、一半轴写 0"的部署在配置层构造不出来。
+**模式按轴来自各轴的运行方案，因此可以不同。** 主站按每轴的运行方案取模式对象
+（`src/session/session_plan.c` 的 `find_operation_mode`）。部署挂了固定运动方案时，方案只声明一个
+`required_mode_id`，校验器会拒绝与它不符的轴。走外部目标路径、没有运动方案时，没有这层校验，
+混合模式的部署可以构造出来。
+
+**混合模式时断供语义按 0 号轴判。** `apps/master/main.c` 的 `external_target_zero_on_loss`
+取 `plan.axes[0].operation_mode->quantity`：0 号轴声明位置就全体保持，否则全体写 0。所以混合
+模式要么让 0 号轴代表全体的语义，要么不要用这个组合。
 
 **未收到过任何目标时不自动跑固定轨迹。** 主站保持初始位置——首拍记下的实际位置
 （[architecture.md:114](../architecture.md)、`apps/master/main.c`）。
@@ -78,7 +83,7 @@
 | 命令口 | 参数个数与轴数不符；会话未配置外部目标汇点；会话不是 `RUNNING`；**目标离该轴当前位置太远** |
 | 设点口 | 记录超长；格式不认识；轴数不符；模式不符（四者，见[接口协议 §拒收](command-protocol-v1.md)） |
 
-**偏移判据是"距离"不是"增量"**（`runtime_config.h:230-242`）：判的是 `|目标 − 当前实际位置|`，
+**偏移判据是"距离"不是"增量"**（`runtime_config.h:286`）：判的是 `|目标 − 当前实际位置|`，
 所以与客户端的发送频率无关。线的宽度由部署键 `external_target_max_offset_millidegrees`
 （默认 **90°**）决定，按**每轴自己的**编码器与齿轮比折算成原始计数，所以 25:1 与 28:1 的轴得到不同
 的线。
@@ -152,7 +157,9 @@
 | `setpoint_last_record_age_ns` | 最近一条记录有多旧（主站钟） |
 | `setpoint_last_reject_axis` / `_reason` | 最后一次拒收的轴与原因 |
 
-`status` 命令给的是同一批计数。完整字段表由构造它们的代码定义（`src/bus/session/session_control.c`）。
+`status` 的 `rejected=` 只数**目标偏移拒收**。设点口的拒收另计，只出现在报告的
+`setpoint_records_rejected` 与 `setpoint_last_reject_reason` 里。完整字段表由构造它们的代码定义
+（`src/bus/session/session_control.c`）。
 
 ## 10 改这份契约要动哪些地方
 

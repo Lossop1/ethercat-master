@@ -1565,12 +1565,12 @@ typedef void (*emaster_control_session_feedback_updated_t)(
  * - cycle: 周期计数器（从0开始）
  * - axes: 当前周期的轴状态快照（只读），包含实际位置、状态字等
  * - axis_count: 轴数量
- * - target_positions: 输出缓冲区（由回调填充），单位为编码器 counts
+ * - targets: 输出缓冲区（由回调填充），每轴一个 emaster_axis_target_t
  * - target_capacity: 输出缓冲区容量（当前总是等于 axis_count）
  * - user_data: 用户自定义数据指针
  *
  * 返回值：
- * - EMASTER_POSITION_TARGET_SOURCE_UPDATED: 已填充新目标到 target_positions
+ * - EMASTER_POSITION_TARGET_SOURCE_UPDATED: 已填充新目标到 targets
  * - EMASTER_POSITION_TARGET_SOURCE_HOLD: 本周期无新目标，保持当前位置
  * - 其他值: 视为错误，触发安全停机
  *
@@ -1587,14 +1587,14 @@ typedef void (*emaster_control_session_feedback_updated_t)(
  * 示例用法：
  *
  *   // 静态缓冲区（避免动态分配）
- *   static int32_t external_targets[MAX_AXES];
+ *   static emaster_axis_target_t external_targets[MAX_AXES];
  *   static _Atomic bool targets_ready = false;
  *
  *   emaster_position_target_source_result_t my_callback(
  *       uint64_t cycle,
  *       const emaster_control_session_axis_result_t *axes,
  *       size_t axis_count,
- *       int32_t *target_positions,
+ *       emaster_axis_target_t *targets,
  *       size_t target_capacity,
  *       void *user_data)
  *   {
@@ -1603,14 +1603,15 @@ typedef void (*emaster_control_session_feedback_updated_t)(
  *       }
  *
  *       for (size_t i = 0; i < axis_count; i++) {
- *           target_positions[i] = external_targets[i];
+ *           targets[i] = external_targets[i];
  *       }
  *
  *       return EMASTER_POSITION_TARGET_SOURCE_UPDATED;
  *   }
  *
- * target_positions 只有在返回 UPDATED 时才会被采用，单位为所选 PDO 的原始位置计数；
- * 这个最小接口不规定上层输入频率、传输协议或命令生产者。
+ * targets 只有在返回 UPDATED 时才会被采用。每轴的 value 是主量，按该轴声明的 quantity
+ * 解释（位置/速度/力矩计数）；torque 与 MIT 的 velocity/kp/kd 各自带 present 标记，
+ * 标记为假表示这一拍没给，主站不写对应的 PDO 字段。
  */
 /*
  * 每轴一帧的目标量。

@@ -33,7 +33,7 @@
 | 条件 | 全部参数显式填写；计划/实际时长、开始结束时间、供电周期、人工操作及异常 |
 | 待冻结需求 | 每轴最大跟随误差 E、稳态误差 S、稳定时间、温度/电压范围、最大允许停止时间；填来源及版本 |
 
-驱动器的限幅与软件保护值用于运行保护，不自动等于 E/S。主站不再自做跟随误差判据，这一条由驱动器自己的跟随误差窗（6065/6066，设置期读回并写进报告）承担；不动的轴因此不会在那一层触发。历史 `series_verdict.py` 的半位移判据只适合筛查明显异常，不是精度验收或“不动”的因果证明。
+驱动器的限幅与软件保护值用于运行保护，不自动等于 E/S。**固定运动方案仍由主站判跟随误差**（`src/motion/relative_position.c` 的 `max_following_error_counts`，超限返回 `EMASTER_RELATIVE_MOTION_FOLLOWING_ERROR`）；**走外部目标的路径不判**，那一条由驱动器自己的跟随误差窗（6065/6066，设置期读回并写进报告）承担，不动的轴因此不会在那一层触发。历史 `series_verdict.py` 的半位移判据只适合筛查明显异常，不是精度验收或“不动”的因果证明。
 
 ## C. 统一判定与统计
 
@@ -214,7 +214,7 @@ python3 tools/analysis/series_verdict.py evidence/_f4_motion60_v1_20261009a
 | | EtherCAT AL（ESC 层） | CiA 402（驱动器层） |
 | --- | --- | --- |
 | 载体 | 寄存器 `0x0120` AL Control / `0x0130` AL Status / `0x0134` AL Status Code | 对象 `0x6040` 控制字 / `0x6041` 状态字 |
-| 状态 | INIT 1｜PRE-OP 2｜SAFE-OP 4｜OP 8 | 八个状态，见 `include/emaster/cia/controller.h:10-18` |
+| 状态 | INIT 1｜PRE-OP 2｜SAFE-OP 4｜OP 8 | 八个状态，见 `include/emaster/cia402/controller.h:63-75` |
 | 通道 | INIT 无邮箱无 PDO｜PRE-OP 有邮箱｜SAFE-OP 有输入无输出｜OP 双向 | 邮箱（PRE-OP 及以上）或 PDO（仅 OP） |
 | 谁管 | 主站的状态请求 | 驱动器的内部状态机 |
 

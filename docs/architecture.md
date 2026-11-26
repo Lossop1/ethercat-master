@@ -109,6 +109,8 @@ CSP 的最小产品入口必须把**位置目标输入**和**周期 PDO 发送**
 
 应用层通过 `emaster_control_session_callbacks_t.position_target_source` 提交完整轴集合的目标位置。主站周期线程只接受明确的当前目标，并检查已读回的软件位置范围。
 
+每轴目标用 `emaster_axis_target_t` 表示：`value` 是按该轴 `quantity` 解释的主量，`torque`、`velocity`、`kp`、`kd` 各自带 `present` 标记。标记为假表示这一拍没有给该量，主站不写对应的 PDO 字段。
+
 **目标单位是已按当前从站换算完成的原始位置计数。** 单位换算、绝对零点和轨迹限制由独立的上层命令或轨迹模块负责。
 
 位置目标来源回调只提供当前周期的完整目标快照。回调返回 `HOLD` 时保持上一目标。返回 `UPDATED` 时，主站检查所有轴的已读回软件位置范围，然后写入下一帧 CSP PDO。回调为空时使用部署引用的固定运动方案。`apps/master/main.c` 安装外部目标回调，未收到目标时保持初始位置，不自动运行固定轨迹。
@@ -122,7 +124,7 @@ CSP 的最小产品入口必须把**位置目标输入**和**周期 PDO 发送**
 | | EtherCAT AL（ESC 层） | CiA 402（驱动器层） |
 | --- | --- | --- |
 | 载体 | 寄存器 `0x0120` / `0x0130` / `0x0134` | 对象 `0x6040` / `0x6041` / `0x603F` |
-| 状态 | INIT 1｜PRE-OP 2｜SAFE-OP 4｜OP 8 | 八个状态，见 `include/emaster/cia402/controller.h:8-19` |
+| 状态 | INIT 1｜PRE-OP 2｜SAFE-OP 4｜OP 8 | 八个状态，见 `include/emaster/cia402/controller.h:63-75` |
 | 通道 | INIT 无邮箱无 PDO｜PRE-OP 有邮箱｜SAFE-OP 有输入无输出｜OP 双向 | 邮箱（PRE-OP 及以上）或 PDO（仅 OP） |
 | 谁管 | 主站的状态请求 | 驱动器的内部状态机 |
 
@@ -172,7 +174,8 @@ CSP 的最小产品入口必须把**位置目标输入**和**周期 PDO 发送**
 | `wkc_recovery` | **连续 5**、60 秒窗口内 50 | 短帧 |
 | `no_frame_recovery` | 同上 | 整帧未回 |
 | `deadline_recovery` | 连续 10 | 周期截止点错失 |
-| `al_state_recovery` / `cia402_fault_recovery` / `dc_late_recovery` | `enabled=false` | 未启用（键名不能简写，配置校验按全名） |
+| `dc_late_recovery` | 默认 `enabled=false` | 已实现，默认关（有阈值判据，开即生效） |
+| `al_state_recovery` / `cia402_fault_recovery` | 默认 `enabled=false` | 保留键，运行期不读取，开关不产生行为 |
 
 **连续阈值与滑动窗口阈值都参与判定。** 连续段是联合计数（整帧未回也计入）。窗口分别统计短帧和整帧缺失。因此 `wkc_short_window_max` 可能小于 `wkc_max_consecutive`，两者不是同一口径。
 
@@ -321,8 +324,8 @@ freerun 运行方案选择 `strategy:"sm"`，不配置 DC/Sync0，相应 DC 推�
 
 ```text
 config/*.json
-  └─ CMake 配置期生成器（tools/gen/generate_*.py）→ build/generated/*.c
-       └─ emaster-master 读取编译期配置 → 查 deployment_id → 构造 session plan
+  └─ emaster_config.py build → config-runtime/*.flat
+       └─ emaster-master 启动时读扁平文件 → 查 deployment_id → 构造 session plan
             └─ SOEM 扫描从站 → 校验身份、拓扑、PDO 与能力
                  └─ PRE-OP：读身份/换算/初始 CiA 402；选 PDO、写启动 SDO、配 DC
                       └─ SAFE-OP：建立 process image，读取实际位置并初始化目标
@@ -381,7 +384,7 @@ GUI/TUI/CLI
 ### 12.4 停止与异常动作
 
 ```text
-SIGINT / stop / shutdown / 应用 stop callback
+SIGINT / shutdown / 应用 stop callback
   → session_supervisor / 安全门锁存停止请求与来源
   → 请求 observer 停止，在可通信时逐周期 drain 并采集停机 AL 快照
   → SAFE_STOP：撤销各轴使能、检查停用状态
@@ -389,7 +392,7 @@ SIGINT / stop / shutdown / 应用 stop callback
   → 汇总审计并发布报告
 ```
 
-停机实现主要在 `session_shutdown.c`。`main.c` 的 SIGINT handler 只设置 `sig_atomic_t` 标志，不在信号上下文中做复杂 EtherCAT 操作。命令 `shutdown` 请求同一有序退出路径。`quick_stop` 设置 CiA 402 quick-stop goal，但具体驱动器反应与最大时间仍需硬件验证。软件命令不能替代 STO/急停。掉出 OP 后 PDO 不再可靠，最终停用需要可用的邮箱和从站响应。总线完全中断时软件不能保证电气断能。
+停机实现主要在 `session_shutdown.c`。`main.c` 的 SIGINT handler 只设置 `sig_atomic_t` 标志，不在信号上下文中做复杂 EtherCAT 操作。命令 `shutdown` 请求同一有序退出路径。命令 `stop` 只置控制字 Halt 位，不进入这条路径；是否减速由驱动器决定。`quick_stop` 设置 CiA 402 quick-stop goal，但安全门下一拍会把 goal 改回运行使能，所以实际不生效。软件命令不能替代 STO/急停。掉出 OP 后 PDO 不再可靠，最终停用需要可用的邮箱和从站响应。总线完全中断时软件不能保证电气断能。
 
 ## 13 功能状态与验证边界
 

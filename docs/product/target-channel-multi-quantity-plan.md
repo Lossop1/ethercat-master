@@ -1,6 +1,8 @@
-# 目标通道：多量下发（设计基线，未实现）
+# 目标通道：多量下发（部分实现）
 
-状态：**设计已定，代码未动**。本文是修正基础，不是现状说明。
+状态：**设计已定，代码已接一部分**。`apps/master/main.c` 已按每轴取 `value`/`torque`/`velocity`/`kp`/`kd`
+与各自的 `present` 标记，四个量已接通；`target_fields[]` 这种按设备声明逐字段取值的表还没做。
+本文其余部分仍是设计基线，不是现状说明。
 
 ## 1 修正要点
 
@@ -54,14 +56,15 @@
 7. `src/audit/report_sections.c`：每轴"生效量集合 + 值 + 未声明量计数 + 拒收原因"。
 8. 契约与注释：`docs/protocol/target-channel-contract.md`、`include/emaster/setpoint/wire.h:69`、`README.md` 的"主站只留一条判据"限定为"位置主量"。
 
-## 6 当前实现的缺陷（本次一并修）
+## 6 当前的量绑定方式（已改一半）
 
-`apps/master/main.c` 每拍无条件取 `buf->positions[i]`，而 `control_session.c` 按 `quantity` 把它写进位置/速度/力矩。于是：
+`apps/master/main.c` 每拍逐轴取 `value`，`control_session.c` 按 `quantity` 把它写进位置/速度/力矩；
+`torque`、`velocity`、`kp`、`kd` 带 `present` 标记，声明了才写。
 
-- CSV 部署（客户端须发 mode=9）送来的 **`q` 被当成目标速度**写进 `0x60FF`，真正的 `dq` 没人读；
-- CST 同理，`q` 被当成力矩。
+- CSV 部署（客户端须发 mode=9）的 `q` 仍按 `quantity` 解释为速度写进 `0x60FF`，`dq` 不参与；
+- CST 同理，`q` 被解释为力矩。
 
-这是"单量通道 + 多量记录"的必然产物，改多量后自然消失，但要有一条检查盯住它不再回来。
+多量表 `target_fields[]` 还没做，所以"按设备声明逐字段取值"这一步仍是计划。
 
 ## 7 验收
 
