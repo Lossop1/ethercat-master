@@ -73,6 +73,9 @@ struct emaster_observation_server
     /* 客户端命令行缓冲。同上，只有监听线程访问。 */
     char rx_buffer[OBS_RX_CAPACITY];
     size_t rx_length;
+    /* 传感器样本提供者。NULL 表示这份部署没有传感器。 */
+    emaster_observation_sensor_reader_t sensor_reader;
+    void *sensor_context;
 };
 
 /* ---- 写出 ------------------------------------------------------------------- */
@@ -161,6 +164,30 @@ static bool write_text(int fd, const char *text)
 }
 
 /* ---- 各动词 ----------------------------------------------------------------- */
+
+/*
+ * SENSOR：回一条传感器样本消息（二进制，kind=3）。
+ *
+ * 没有传感器时回 sensor_count=0 的合法消息而不是错误：'这份部署没有传感器'是
+ * 正常答案，客户端按同一套解码器处理即可，不必为两种情况写两条路径。
+ */
+static bool reply_sensor(emaster_observation_server_t *server, int fd)
+{
+    emaster_observation_wire_sensor_sample_t sample;
+    uint8_t buffer[1024];
+    size_t written = 0U;
+
+    memset(&sample, 0, sizeof(sample));
+    if (server->sensor_reader != NULL)
+    {
+        server->sensor_reader(server->sensor_context, &sample);
+    }
+    if (!emaster_observation_wire_encode_sensor(&sample, buffer, sizeof(buffer), &written))
+    {
+        return write_text(fd, "ERROR|sensor_encode\n");
+    }
+    return write_all(fd, buffer, written);
+}
 
 static bool reply_info(const emaster_observation_server_t *server, int fd)
 {
@@ -380,6 +407,10 @@ static bool dispatch(emaster_observation_server_t *server, int fd, const char *l
     if (strcmp(line, "LATEST") == 0)
     {
         return reply_latest(server, fd);
+    }
+    if (strcmp(line, "SENSOR") == 0)
+    {
+        return reply_sensor(server, fd);
     }
     if (strncmp(line, "DUMP ", 5) == 0)
     {
@@ -671,4 +702,26 @@ void emaster_observation_server_destroy(emaster_observation_server_t *server)
 const char *emaster_observation_server_socket_path(const emaster_observation_server_t *server)
 {
     return server != NULL ? server->socket_path : NULL;
+}
+
+void emaster_observation_server_set_sensor_reader(emaster_observation_server_t *server,
+                                                  emaster_observation_sensor_reader_t reader,
+                                                  void *context)
+{
+    if (server == NULL)
+    {
+        return;
+    }
+    /*
+     * 先写 context 再写 reader：监听线程看到 reader 非空时，context 一定已就位。
+     * 清除时顺序相反（先清 reader）。
+     */
+    if (reader == NULL)
+    {
+        server->sensor_reader = NULL;
+        server->sensor_context = NULL;
+        return;
+    }
+    server->sensor_context = context;
+    server->sensor_reader = reader;
 }

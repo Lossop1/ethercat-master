@@ -84,6 +84,23 @@ emaster_observation_server_create(const char *socket_path,
 /* 停止监听线程、关闭连接、unlink 套接字文件并释放。NULL 安全，可重复调用。 */
 void emaster_observation_server_destroy(emaster_observation_server_t *server);
 
+/*
+ * 传感器样本的提供者。
+ *
+ * 服务器本身不认识会话：它只拿到"取一份最新样本"的回调。回调必须是无阻塞的
+ * （周期线程刚写过的那份快照，读走即可），且要自带撕裂保护 —— 样本有几百字节，
+ * 周期线程写、监听线程读，没有保护会读到半新半旧。
+ *
+ * 没有传感器时调用方不设回调：SENSOR 请求返回一条 sensor_count=0 的合法消息，
+ * 而不是错误 —— "这份部署没有传感器"是个正常答案。
+ */
+typedef void (*emaster_observation_sensor_reader_t)(
+    void *context, emaster_observation_wire_sensor_sample_t *out);
+
+void emaster_observation_server_set_sensor_reader(emaster_observation_server_t *server,
+                                                  emaster_observation_sensor_reader_t reader,
+                                                  void *context);
+
 /* 实际绑定的路径，未成功建立时返回 NULL。 */
 const char *emaster_observation_server_socket_path(const emaster_observation_server_t *server);
 

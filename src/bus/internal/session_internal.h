@@ -14,6 +14,7 @@
 #include "emaster/observation/ring.h"
 #include "emaster/observation/server.h"
 #include "emaster/observation/slow.h"
+#include "emaster/observation/wire.h"
 #include "emaster/safety/gate.h"
 #include "session_observer.h"
 
@@ -61,6 +62,13 @@ typedef struct {
      * 不塞进 axes。它与轴共用 WKC 与 DC 域——掉线按轴故障处理（已定口径）。
      */
     emaster_control_session_sensor_result_t *sensors;
+    /*
+     * 最近一次发布的传感器样本。观测线程只读它，周期线程每拍覆盖写：
+     * 样本是纯快照，读到"上一拍的值"不影响正确性（时标随之一起读）。
+     */
+    emaster_observation_wire_sensor_sample_t sensor_sample;
+    /* 样本的版本号：写前后各加一（奇数表示正在写），读者据此避撕裂。 */
+    uint32_t sensor_sample_seq;
     emaster_control_session_report_t *report;
     ecx_contextt context;
     pthread_mutex_t error_ring_mutex;

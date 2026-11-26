@@ -433,6 +433,42 @@ void emaster_soem_session_observation_publish(emaster_soem_session_t *session,
 
     emaster_observation_ring_publish(session->observation_ring, &frame);
 
+    /*
+     * 传感器样本与轴帧同一拍、同一时间戳。传感器只有输入段，没有目标；这里只
+     * 复制原始字节，不在实时路径上做任何解析（解析属于消费端，且各型号字段不同）。
+     */
+    if (session->plan->sensor_count > 0U) {
+        emaster_observation_wire_sensor_sample_t *sample = &session->sensor_sample;
+        size_t sensor_index;
+
+        session->sensor_sample_seq += 1U; /* 奇数：正在写 */
+        sample->publish_index = session->report->observation.published_frames;
+        sample->cycle = session->exchange;
+        sample->monotonic_ns = now_ns;
+        sample->sensor_count = 0U;
+        for (sensor_index = 0U;
+             sensor_index < session->plan->sensor_count &&
+             sensor_index < EMASTER_OBSERVATION_WIRE_MAX_SENSORS; ++sensor_index) {
+            const emaster_control_session_sensor_result_t *result =
+                &session->sensors[sensor_index];
+            emaster_observation_wire_sensor_t *entry = &sample->sensors[sensor_index];
+
+            entry->position = result->position;
+            entry->bytes = 0U;
+            entry->flags = EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_MISSING;
+            if (result->process_map_match &&
+                result->input_bytes <= EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX &&
+                session->io_map != NULL) {
+                memcpy(entry->payload, session->io_map + result->input_offset_bytes,
+                       (size_t)result->input_bytes);
+                entry->bytes = (uint16_t)result->input_bytes;
+                entry->flags = EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_VALID;
+            }
+            sample->sensor_count = (uint16_t)(sensor_index + 1U);
+        }
+        session->sensor_sample_seq += 1U; /* 偶数：写完 */
+    }
+
     session->observation_last_cycle = session->exchange;
     session->observation_last_cycle_valid = true;
 
@@ -455,5 +491,35 @@ void emaster_soem_session_observation_publish(emaster_soem_session_t *session,
         stats->publish_over_budget_count != UINT64_MAX)
     {
         ++stats->publish_over_budget_count;
+    }
+}
+
+/*
+ * 读一份最新的传感器样本。周期线程写、监听线程读，用版本号（seqlock）避撕裂：
+ * 样本有几百字节，不加保护会读到半新半旧的状态。
+ *
+ * 重试上限 8 次：周期 1 ms、读一次几百纳秒，正常一两次就稳定。连续失败说明
+ * 周期线程在疯狂重写，这种情况下回一份"全缺失"比回撕裂数据安全。
+ */
+static void observation_read_sensor_sample(
+    void *context, emaster_observation_wire_sensor_sample_t *out)
+{
+    emaster_soem_session_t *session = (emaster_soem_session_t *)context;
+    uint32_t before;
+    uint32_t after;
+    int attempts = 0;
+
+    if (session == NULL || out == NULL)
+    {
+        return;
+    }
+    do {
+        before = session->sensor_sample_seq;
+        *out = session->sensor_sample;
+        after = session->sensor_sample_seq;
+        ++attempts;
+    } while (((before & 1U) != 0U || before != after) && attempts < 8);
+    if ((before & 1U) != 0U || before != after) {
+        memset(out, 0, sizeof(*out));
     }
 }
