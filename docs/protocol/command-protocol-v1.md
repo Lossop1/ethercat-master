@@ -128,7 +128,7 @@ ERROR|<正文>
 
 完整的字段表由构造它们的那段代码定义（`src/bus/session/session_control.c` 中四个
 `case EMASTER_COMMAND_QUERY_*`），仓库里参考的解析实现是 `tools/closed_loop_client.py`
-、`tools/bench/test_external_motion_client.py` 与 `apps/status_client`（`--al`）。
+、以及 `apps/status_client`（`--al`）；台架专用的示例客户端不在交付仓库里。
 
 ## 设点通道
 

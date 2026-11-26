@@ -19,3 +19,6 @@ compile_commands.json
 /evidence/_*/*
 !/evidence/_*/evidence_*.txt
 /evidence/**/*.log
+
+# 台架专用脚本：绑死某台机器与明文凭据，不进交付仓库；本地保留以维持台架通道。
+/tools/bench/

@@ -1,5 +1,7 @@
 # 测试方案与采集记录
 
+> **台架脚本说明（2026-11-26）**：文中出现的 `tools/bench/...` 命令属于台架专用脚本，已移出交付仓库（它们绑定具体机器与凭据）。命令原样保留作为当时的采集记录，重跑需要自备脚本。
+
 本文件统一维护测试方法、通过条件、已有证据与待执行工作；项目实现和使用说明见 [README](../README.md)。本次整理日期为 2026-10-09，**没有执行新的真机测试**。
 
 前半部分是后续统一执行的测试方案 v1.0；后半部分保留历史探索记录。历史“通过”只代表当时的判定，不能直接替代本方案验收。正式范围为固定拓扑、固定版本、1 ms DC、CSP 位置控制；CST/CSV、热插拔和功能安全认证不在范围内。
@@ -126,7 +128,7 @@ python3 tools/gen/emaster_config.py build --config config --out /tmp/customer-ru
 ```bash
 sudo env REPO="$PWD" DEPLOYMENT=<你的部署ID> \
   SERIES=f3_idle60_v1_20261009a MODE=idle ROUNDS=3 GAP=60 \
-  IDLE=60 OBSERVATION=1 bash tools/bench/bench_series.sh
+  IDLE=60 OBSERVATION=1 <台架脚本> bench_series.sh  # 台架脚本不进交付仓库
 ```
 
 运动示例（对应 F4 第一组）：
@@ -136,7 +138,7 @@ sudo env REPO="$PWD" DEPLOYMENT=<你的部署ID> \
   SERIES=f4_motion60_v1_20261009a MODE=reciprocate ROUNDS=10 GAP=60 \
   DURATION=60 TRAVERSE=5 DEGREES=30 RATE=100 WAVE=triangle \
   ONLY_AXIS=0 OBSERVATION=1 SETTLE_TICKS=10 REPORT_INTERVAL=10 \
-  bash tools/bench/bench_series.sh
+  <台架脚本> bench_series.sh  # 台架脚本不进交付仓库
 python3 tools/analysis/series_verdict.py evidence/_f4_motion60_v1_20261009a
 ```
 
@@ -286,7 +288,7 @@ sudo env DEPLOYMENT=<你的部署ID> DURATION=60 TRAVERSE=5 DEGREES=30 \
 
 ```bash
 sudo env DEPLOYMENT=<你的部署ID> SERIES=<系列名> ROUNDS=3 GAP=20 \
-  MODE=idle IDLE=900 OBSERVATION=1 bash tools/bench/bench_series.sh
+  MODE=idle IDLE=900 OBSERVATION=1 <台架脚本> bench_series.sh  # 台架脚本不进交付仓库
 ```
 
 **`SERIES` 决定证据目录 `evidence/_<SERIES>/`。换个名字就不会覆盖上一批。**
@@ -408,7 +410,7 @@ evidence/_<SERIES>/
 
 另有两条在 `tools/bench/` 顶层：`nic_counters.py --diff`（网卡收发计数差分）、`capture_identity.py`（装置身份 + 主机上下文）。
 
-`tools/analysis/`、`tools/bench/`、`tests/checks/`、`tests/`、`evidence/`、`runtime/` 是同一棵交付树里的开发与验证部分，产品仓与开发仓在这里是同一棵树。客户可以不看它们；`tests/` 例外，`ctest` 要用。
+`tools/analysis/`、`tests/checks/`、`tests/`、`evidence/`、`runtime/` 是同一棵交付树里的开发与验证部分。客户可以不看它们；`tests/` 例外，`ctest` 要用。台架脚本已移出。
 
 ## 3.6 报告字段层级
 
