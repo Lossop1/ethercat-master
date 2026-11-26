@@ -26,6 +26,8 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_compile_features(emaster_run_report PUBLIC c_std_11)
     target_include_directories(
         emaster_run_report
-        PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../include>")
+        PUBLIC "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/../../include>"
+        # 报告要写构建版本，version.h 是构建期生成的，不在源码树里。
+        PRIVATE "${EMASTER_GENERATED_DIR}")
     emaster_enable_strict_warnings(emaster_run_report)
 endif()
