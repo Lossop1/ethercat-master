@@ -1,0 +1,214 @@
+#!/usr/bin/env python3
+"""运行记录器：把观测口的帧逐条写进文件，供事后回放。
+
+文件格式（.emr，全部小端）：
+
+  文件头 64 字节
+    0   2  magic "ER"
+    2   1  版本，当前 1
+    3   1  保留，0
+    4   2  header_bytes = 64
+    6   2  axis_count
+    8   8  started_monotonic_ns（主站时基）
+    16  8  started_unix_ns（本机时间）
+    24  32 部署 ID，UTF-8，不足补 0
+  帧序列：与观测口完全相同的 FRAME 消息，一条接一条（自描述，带长度）
+  结尾 20 字节
+    0   2  magic "ET"
+    2   1  版本
+    3   1  flags，bit0 = 1 表示正常收尾
+    4   8  frame_count
+    12  8  end_unix_ns
+
+没有结尾标记的文件视为**不完整**（记录器被杀、磁盘满等）。
+
+为什么逐字节抄观测帧而不是自己定一套：解码器只有一份，主站、观测客户端、
+回放工具读到的偏移永远一致；线格式升版本时这里只校验、不改布局。
+"""
+import argparse
+import os
+import socket
+import struct
+import sys
+import time
+
+FILE_MAGIC = b"ER"
+TRAILER_MAGIC = b"ET"
+FILE_VERSION = 1
+FILE_HEADER = struct.Struct("<2sBBHHQQ32s8x")   # 64 字节（末尾 8 字节显式补齐）
+TRAILER = struct.Struct("<2sBBQQ")              # 20 字节
+
+WIRE_MAGIC = b"EO"
+WIRE_HEADER_BYTES = 56
+WIRE_AXIS_BYTES = 24
+
+
+def default_obs_socket(deployment):
+    return f"/tmp/emaster-{deployment}-obs.sock"
+
+
+def default_cmd_socket(deployment):
+    return f"/tmp/emaster-{deployment}.sock"
+
+
+def frame_message(data):
+    """校验一条观测消息是不是完整的 FRAME。是则返回其字节数，否则返回 0。"""
+    if len(data) < WIRE_HEADER_BYTES or data[0:2] != WIRE_MAGIC:
+        return 0
+    if data[2] != 1:          # 线格式版本
+        return 0
+    if data[3] != 1:          # kind = FRAME
+        return 0
+    frame_bytes, axis_count = struct.unpack_from("<HH", data, 4)
+    if axis_count < 1 or axis_count > 16:
+        return 0
+    if frame_bytes != WIRE_HEADER_BYTES + axis_count * WIRE_AXIS_BYTES:
+        return 0
+    if len(data) < frame_bytes:
+        return 0
+    return frame_bytes
+
+
+def recv_exactly(sock, count):
+    data = bytearray()
+    while len(data) < count:
+        chunk = sock.recv(count - len(data))
+        if not chunk:
+            return bytes(data)
+        data.extend(chunk)
+    return bytes(data)
+
+
+def send_line(sock, text):
+    sock.sendall(text.encode("ascii") + b"\n")
+
+
+def recv_line(sock):
+    data = bytearray()
+    while True:
+        ch = sock.recv(1)
+        if not ch:
+            return bytes(data)
+        if ch == b"\n":
+            return bytes(data)
+        data.extend(ch)
+
+
+def run(deployment, obs_socket, out_dir, flush_seconds):
+    cmd_socket = default_cmd_socket(deployment)
+    os.makedirs(out_dir, exist_ok=True)
+    started_unix = time.time_ns()
+    started_mono = time.monotonic_ns()
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    path = os.path.join(out_dir, f"{deployment}-{stamp}.emr")
+
+    # 观测口是请求/响应式：没有"订阅"动词，只能轮询 DUMP 取一段帧。
+    # 环形缓冲 256 帧 = 256 ms，每 20 ms 取一次，留 10 倍余量。
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.connect(obs_socket)
+    send_line(sock, "HEAD")
+    reply = recv_line(sock).decode("ascii", "replace").strip()
+    next_index = 0
+    for field in reply.split("|"):
+        if field.startswith("newest="):
+            next_index = int(field[len("newest="):]) + 1
+
+    axis_count = 0
+    frame_count = 0
+    last_flush = time.monotonic()
+    out = open(path, "wb")
+    out.write(b"\0" * FILE_HEADER.size)
+
+    try:
+        while True:
+            send_line(sock, f"DUMP {next_index} 256")
+            head = recv_exactly(sock, 24)
+            if len(head) < 24 or head[0:2] != WIRE_MAGIC or head[3] != 2:
+                break
+            first_index = struct.unpack_from("<Q", head, 8)[0]
+            count = struct.unpack_from("<I", head, 16)[0]
+            frame_bytes = struct.unpack_from("<I", head, 20)[0]
+            if count == 0:
+                time.sleep(0.02)
+                continue
+            if axis_count == 0:
+                axis_count = struct.unpack_from("<H", head, 6)[0]
+            for _ in range(count):
+                frame = recv_exactly(sock, frame_bytes)
+                if len(frame) < frame_bytes:
+                    raise ConnectionResetError
+                out.write(frame)
+            frame_count += count
+            next_index = first_index + count
+            if time.monotonic() - last_flush >= flush_seconds:
+                out.flush()
+                os.fsync(out.fileno())
+                last_flush = time.monotonic()
+    except (ConnectionResetError, BrokenPipeError):
+        pass
+    finally:
+        sock.close()
+
+    # 主站正常退出会删掉命令套接字；套接字还在说明进程没按正常路径收尾。
+    clean = not os.path.exists(cmd_socket)
+    out.seek(0)
+    out.write(FILE_HEADER.pack(FILE_MAGIC, FILE_VERSION, 0, FILE_HEADER.size,
+                               axis_count, started_mono, started_unix,
+                               deployment.encode("utf-8")[:32]))
+    # 头写完后必须回到文件尾，否则结尾标记会盖掉第一帧。
+    out.seek(0, os.SEEK_END)
+    out.write(TRAILER.pack(TRAILER_MAGIC, FILE_VERSION, 1 if clean else 0,
+                           frame_count, time.time_ns()))
+    out.flush()
+    os.fsync(out.fileno())
+    out.close()
+
+    if not clean:
+        marked = path + ".incomplete"
+        os.replace(path, marked)
+        path = marked
+    print(f"记录完成：{path}（{frame_count} 帧，轴数 {axis_count}，"
+          f"{'正常收尾' if clean else '不完整'}）")
+
+
+def inspect(path):
+    with open(path, "rb") as handle:
+        head = handle.read(FILE_HEADER.size)
+        if len(head) < FILE_HEADER.size:
+            print("文件头不完整")
+            return 1
+        magic, version, _rsv, header_bytes, axis_count, mono, unix, dep = \
+            FILE_HEADER.unpack(head)
+        if magic != FILE_MAGIC or version != FILE_VERSION:
+            print("不是运行记录文件")
+            return 1
+        size = os.path.getsize(path)
+        handle.seek(-TRAILER.size, os.SEEK_END)
+        tail = handle.read(TRAILER.size)
+        complete = tail[0:2] == TRAILER_MAGIC and (tail[3] & 1) == 1 if len(tail) == TRAILER.size else False
+        print(f"部署={dep.rstrip(b'\0').decode('utf-8', 'replace')} 轴数={axis_count} "
+              f"字节={size} 开始={unix} 完整={'是' if complete else '否'}")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="把观测口的数据写成运行记录文件")
+    parser.add_argument("--deployment", help="部署 ID；用于推套接字与文件默认名")
+    parser.add_argument("--obs-socket", help="直接给观测套接字路径")
+    parser.add_argument("--out-dir", default="runtime/recordings", help="记录目录")
+    parser.add_argument("--flush-seconds", type=float, default=1.0,
+                        help="多久刷一次盘；崩溃最多丢这么久")
+    parser.add_argument("--inspect", metavar="FILE", help="只读检查一个记录文件")
+    args = parser.parse_args()
+
+    if args.inspect:
+        sys.exit(inspect(args.inspect))
+    if not args.deployment and not args.obs_socket:
+        parser.error("给 --deployment 或 --obs-socket")
+    deployment = args.deployment or "default"
+    obs_socket = args.obs_socket or default_obs_socket(deployment)
+    run(deployment, obs_socket, args.out_dir, args.flush_seconds)
+
+
+if __name__ == "__main__":
+    main()
