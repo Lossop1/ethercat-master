@@ -94,6 +94,25 @@ static const char *result_text(bool value) {
 }
 
 /*
+ * 这一列答的是"谁要求停机"，不是"停没停"。
+ *
+ * 早先这里印的是 report->stop_requested 的通过/失败：运动方案自然跑完时没有人
+ * 请求停机，于是印出"失败"，而同一行的"停用确认"是"通过"。客户看到"失败"会去查
+ * 停机链路，实际上一切都好。停没停由紧邻的"停用确认"回答，这里只说来源。
+ */
+static const char *stop_source_text(const emaster_control_session_report_t *report) {
+    switch (report->stop_source) {
+    case EMASTER_STOP_SOURCE_NONE:
+        return emaster_text(EMASTER_TEXT_CONTROL_SESSION_STOP_SOURCE_NONE);
+    case EMASTER_STOP_SOURCE_APPLICATION:
+        return emaster_text(EMASTER_TEXT_CONTROL_SESSION_STOP_SOURCE_APPLICATION);
+    case EMASTER_STOP_SOURCE_COMMAND:
+        return emaster_text(EMASTER_TEXT_CONTROL_SESSION_STOP_SOURCE_COMMAND);
+    }
+    return emaster_text(EMASTER_TEXT_CONTROL_SESSION_STOP_SOURCE_UNKNOWN);
+}
+
+/*
  * 停用确认不是二值。判据没命中、但轴已经离开运行使能的那一档单独说"未确认"：
  * 它与"失败"的处置相反（一个要查判据档，一个要查总线或驱动器），合成一个词会让
  * 客户对惯常出现的红失去反应，真正危险的那次也就跟着被略过。
@@ -257,7 +276,7 @@ void emaster_master_console_result(const emaster_session_plan_t *plan,
             plan->motion_profile == NULL ? emaster_text(EMASTER_TEXT_CONTROL_SESSION_NOT_CONFIGURED)
                                          : result_text(report->motion_completed),
             (unsigned int)report->expected_wkc, report->actual_wkc,
-            (unsigned long long)report->cycle_count, result_text(report->stop_requested),
+            (unsigned long long)report->cycle_count, stop_source_text(report),
             result_text(report->safe_output_sent), stop_confirmation_text(report),
             result_text(report->sync0_disabled), result_text(report->restore_init_succeeded));
     /*
