@@ -571,6 +571,15 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
     }
     session->report->actual_wkc = ecx_receive_processdata(&session->context, frame_timeout_us);
     /*
+     * 故障注入：把指定交换号伪装成"整帧未回"。默认 0、不设变量时不进入这个分支，
+     * 健康路径上只多一次比较。用来在真机上验证"缺口恢复后读 AL"——断链路的实验
+     * 最短也会越过容错阈值，那段代码否则永远走不到。
+     */
+    if (session->fault_drop_at_exchange != 0U &&
+        session->exchange == session->fault_drop_at_exchange) {
+        session->report->actual_wkc = 0;
+    }
+    /*
      * 收包后立刻打点，把周期尾部分成三段：收包 / 邮箱推进 / 3×FPRD(0x0300)。
      * timing 的 round_trip 从发到"最后一个 FPRD 之后"，把后两段一起算了进去，
      * 因此 1.077 ms 的往返极值无法回答"时间花在收帧上还是在主站自己的诊断读上"。

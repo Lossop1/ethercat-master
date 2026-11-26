@@ -335,6 +335,15 @@ emaster_control_session_status_t emaster_soem_control_session(
     session->report = report;
     if (callbacks != NULL) {
         session->stop_requested = callbacks->stop_requested;
+    /*
+     * 故障注入开关只在会话启动时读一次（EMASTER_FAULT_DROP_AT=<交换号>）。
+     * 每拍 getenv 会在实时路径上做字符串查找，而这是纯测试用途的开关。
+     */
+    {
+        const char *drop_at = getenv("EMASTER_FAULT_DROP_AT");
+        session->fault_drop_at_exchange =
+            (drop_at != NULL) ? (uint64_t)strtoull(drop_at, NULL, 0) : 0U;
+    }
         session->stop_user_data = callbacks->stop_user_data;
         session->state_changed = callbacks->state_changed;
         session->state_user_data = callbacks->state_user_data;
