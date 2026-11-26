@@ -37,6 +37,7 @@ WIRE_VERSION = 1
 WIRE_MAGIC = b"EO"
 WIRE_KIND_FRAME = 1
 WIRE_KIND_DUMP = 2
+WIRE_KIND_SENSOR = 3
 HEADER_BYTES = 56
 AXIS_BYTES = 24
 DUMP_HEADER_BYTES = 24
@@ -379,3 +380,62 @@ if __name__ == "__main__":
         # 连接失败与读超时都走这里。超时是**明确的失败**，不是一个更慢的成功。
         print(f"通信错误：{type(error).__name__}: {error}", file=sys.stderr)
         sys.exit(2)
+
+
+SENSOR_ENTRY_BYTES = 8
+MAX_SENSORS = 8
+SENSOR_FLAG_VALID = 0x0001
+SENSOR_FLAG_STALE = 0x0002
+SENSOR_FLAG_MISSING = 0x0004
+
+
+def decode_sensor(buffer, offset=0):
+    """解一条 SENSOR 消息，返回 (sample, 下一条消息的偏移)。
+
+    与 C 侧 decode_sensor 同一套判据：种类、总长、条数、条目长度任何一处不自洽都抛错，
+    不做部分信任。没有传感器时条数为 0，这是正常答案而不是错误。
+    """
+    if offset + HEADER_BYTES > len(buffer):
+        raise ProtocolError("消息不足一个头")
+    (magic, version, kind, frame_bytes, count, flags, wkc, publish_index,
+     cycle, mono_ns, deadline_ns, interval_ns) = _HEADER.unpack_from(buffer, offset)
+    if magic != WIRE_MAGIC:
+        raise ProtocolError(f"魔数不对：{magic!r}")
+    if version != WIRE_VERSION:
+        raise ProtocolError(f"线格式版本 {version} 与客户端 {WIRE_VERSION} 不一致")
+    if kind != WIRE_KIND_SENSOR:
+        raise ProtocolError(f"消息类型 {kind} 不是 SENSOR")
+    if count > MAX_SENSORS:
+        raise ProtocolError(f"传感器条数 {count} 超过上限 {MAX_SENSORS}")
+    if offset + frame_bytes > len(buffer):
+        raise ProtocolError("消息长度超过缓冲")
+    sensors = []
+    cursor = offset + HEADER_BYTES
+    for _ in range(count):
+        if cursor + SENSOR_ENTRY_BYTES > offset + frame_bytes:
+            raise ProtocolError("传感器条目越界")
+        position, sensor_flags, payload_bytes, _reserved = struct.unpack_from(
+            "<HHHH", buffer, cursor)
+        cursor += SENSOR_ENTRY_BYTES
+        if cursor + payload_bytes > offset + frame_bytes:
+            raise ProtocolError("传感器载荷越界")
+        sensors.append(
+            {
+                "position": position,
+                "flags": sensor_flags,
+                "valid": bool(sensor_flags & SENSOR_FLAG_VALID),
+                "stale": bool(sensor_flags & SENSOR_FLAG_STALE),
+                "missing": bool(sensor_flags & SENSOR_FLAG_MISSING),
+                "payload": bytes(buffer[cursor:cursor + payload_bytes]),
+            }
+        )
+        cursor += payload_bytes
+    if cursor != offset + frame_bytes:
+        raise ProtocolError("消息长度与条目不一致")
+    sample = {
+        "publish_index": publish_index,
+        "cycle": cycle,
+        "monotonic_ns": mono_ns,
+        "sensors": sensors,
+    }
+    return sample, cursor
