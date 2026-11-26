@@ -595,16 +595,8 @@ def key_layer_check(engine, master):
     panel.handle_key("q")
     check("急停冻结目标", engine.desired[2] == engine.commanded[2] and engine.halted)
 
-    # 快停是 Engine 上给图形界面用的第二个急停入口（TUI 的 q 走 halt）。两条都
-    # 得冻结目标：不冻的话，快停刚结束、下一个控制拍就把刚才那批目标重发一遍。
-    engine.halted = False
-    engine.desired[1] = engine.commanded[1] + 3000
-    engine.quick_stop_all()
-    check("快停也冻结目标",
-          engine.desired[1] == engine.commanded[1] and engine.halted
-          and engine.ticks_left == 0,
-          f"desired={engine.desired[1]} commanded={engine.commanded[1]} "
-          f"ticks_left={engine.ticks_left}")
+    # 快停入口已随 #12 从命令口、GUI 与控制台摘除（实测无效，不再保留误导入口），
+    # 这里不再断言它。停机走 freeze（停在当前位置）与 shutdown（失能）。
     engine.halted = False
 
     if failures:
