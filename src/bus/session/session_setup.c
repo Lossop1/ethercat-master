@@ -721,11 +721,9 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                 status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
                 return status;
             }
-            if (!ecx_dcsync0(&session->context, sensor_slave_position, TRUE,
-                             session->plan->cycle_ns, reference_profile->sync0_shift_ns)) {
-                status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
-                return status;
-            }
+            /* ecx_dcsync0 无返回值；是否生效靠下面的寄存器回读判定。 */
+            ecx_dcsync0(&session->context, sensor_slave_position, TRUE,
+                        session->plan->cycle_ns, reference_profile->sync0_shift_ns);
             sensor_result->dc_configured = true;
             sensor_result->sync0_active = sensor_slave->DCactive != 0U;
             if (!emaster_session_observer_read_dc_register(
