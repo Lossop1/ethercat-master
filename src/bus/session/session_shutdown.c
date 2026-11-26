@@ -1199,6 +1199,8 @@ void emaster_soem_session_shutdown(emaster_soem_session_t *session) {
         size_t disable_attempted = 0U;
         size_t unreadable = 0U;
         size_t unmapped = 0U;
+        size_t retry_used = 0U;
+        size_t unconfirmed_after_retries = 0U;
 
         for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
             emaster_control_session_axis_result_t *axis_result = &session->axes[axis_index];
@@ -1229,8 +1231,43 @@ void emaster_soem_session_shutdown(emaster_soem_session_t *session) {
                 &sdo, UINT16_C(0x6041), UINT8_C(0), &axis_result->shutdown_statusword_before);
             axis_result->shutdown_disable_written = emaster_soem_write_u16(
                 &sdo, UINT16_C(0x6040), UINT8_C(0), UINT16_C(0x0000));
-            axis_result->shutdown_statusword_read = emaster_soem_read_u16(
-                &sdo, UINT16_C(0x6041), UINT8_C(0), &axis_result->shutdown_statusword);
+            /*
+             * 写完 0x6040=0 只读一次 0x6041 不够：实测出现过退出后仍读到 0x1237
+             * （Operation enabled），而驱动器其实已经松手——那一次读恰好赶在它
+             * 切换状态之前。这里改成最多试 5 次、间隔 10 ms，命中"离开运行使能"
+             * 就提前结束；一次都不命中时保留最后一次读数，并把次数印出来。
+             *
+             * 判据用状态机掩码 0x6F：0x27 是 Operation enabled，其余都算离开。
+             * 不用 bit2 当判据——同一台驱动器在真使能时也读到过 bit2=0。
+             */
+            {
+                uint16_t attempt = 0U;
+                bool left_enabled = false;
+
+                for (attempt = 1U; attempt <= 5U; ++attempt) {
+                    uint16_t observed = 0U;
+
+                    if (emaster_soem_read_u16(&sdo, UINT16_C(0x6041), UINT8_C(0),
+                                              &observed)) {
+                        axis_result->shutdown_statusword = observed;
+                        axis_result->shutdown_statusword_read = true;
+                        if ((observed & UINT16_C(0x006F)) != UINT16_C(0x0027)) {
+                            left_enabled = true;
+                            break;
+                        }
+                    }
+                    if (attempt < 5U) {
+                        struct timespec pause = {0, 10 * 1000 * 1000};
+                        nanosleep(&pause, NULL);
+                    }
+                }
+                if (attempt > 1U) {
+                    ++retry_used;
+                }
+                if (!left_enabled) {
+                    ++unconfirmed_after_retries;
+                }
+            }
 
             if (axis_result->shutdown_disable_written) {
                 ++disable_attempted;
@@ -1248,10 +1285,11 @@ void emaster_soem_session_shutdown(emaster_soem_session_t *session) {
         session->report->shutdown_statusword_bit2_set_count = bit2_set;
         session->report->shutdown_statusword_unreadable_count = unreadable;
         printf("[SHUTDOWN]%s 失能核对 0x6041：bit2=0 %zu 台 / bit2=1 %zu 台 / 读不回 %zu 台，"
-               "写入尝试 %zu 台（共 %zu 台）",
+               "写入尝试 %zu 台（共 %zu 台）；重试核对 %zu 台，重试后仍未离开使能 %zu 台",
                (bit2_set > 0U || unreadable > 0U || unmapped > 0U) ? " ！" : "",
                session->report->shutdown_statusword_bit2_clear_count, bit2_set, unreadable,
-               disable_attempted, session->plan->axis_count);
+               disable_attempted, session->plan->axis_count, retry_used,
+               unconfirmed_after_retries);
         if (unmapped > 0U) {
             printf("；%zu 台未映射到从站，未尝试失能", unmapped);
         }
