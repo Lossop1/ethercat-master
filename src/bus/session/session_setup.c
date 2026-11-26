@@ -565,7 +565,23 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
     for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
         const emaster_session_sensor_plan_t *sensor = &session->plan->sensors[sensor_index];
         const uint16_t sensor_position = sensor->position;
-        const ec_slavet *sensor_slave = &session->context.slavelist[sensor_position];
+        const ec_slavet *sensor_slave;
+
+        /*
+         * 位置必须落在本次扫描到的从站范围内。少了这句，配置写错位置就会越界读
+         * slavelist —— 读到的是一段不属于任何从站的内存，报出来的错与原因无关。
+         */
+        if (sensor_position == 0U ||
+            sensor_position > (uint16_t)session->bus_slave_count) {
+            fprintf(stderr,
+                    "传感器 %s 配置在位置 %u，但本次只扫描到 %d 台从站；"
+                    "改拓扑里的位置，或检查接线\n",
+                    sensor->topology_sensor->sensor_id, (unsigned)sensor_position,
+                    session->bus_slave_count);
+            status = EMASTER_CONTROL_SESSION_TOPOLOGY_MISMATCH;
+            return status;
+        }
+        sensor_slave = &session->context.slavelist[sensor_position];
         emaster_control_session_sensor_result_t *sensor_result =
             &session->sensors[sensor_index];
 
