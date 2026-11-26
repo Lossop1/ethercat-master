@@ -2,7 +2,15 @@
 
 #include <stdint.h>
 
-/* 这些对象是 CiA 402/CoE 通用诊断事实，与具体 PDO 索引无关。 */
+/*
+ * 这些对象是 CiA 402/CoE 通用诊断事实，与具体 PDO 索引无关。
+ *
+ * 本表混了两类对象：通用（1000h/1018h/1C32h/1C33h/603Fh/6060h/6075h/6076h/608Fh/
+ * 6091h/60C2h/6502h）与**本厂商扩展**（2002h 输入模式、2008h 环路增益、2013h MIT
+ * 增益）。后者不属于 CiA 402，换一个厂商就没有；本工具对它们只读、且允许失败：
+ * 读不到时该项标记为失败，不影响其余事实。把这条写在这里，是因为工具本身叫
+ * "指纹"，输出里看不出哪些是标准、哪些是某一家自己的。
+ */
 static const emaster_sdo_request_t common_requests[] = {
     {UINT16_C(0x1008), UINT8_C(0x00), "device_name", EMASTER_SDO_STRING},
     {UINT16_C(0x1009), UINT8_C(0x00), "hardware_version", EMASTER_SDO_STRING},
