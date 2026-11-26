@@ -26,7 +26,7 @@
 #include "emaster/cli.h"
 #include "emaster/cli/option_match.h"
 
-#define STATUS_RESPONSE_MAX 2048
+#define STATUS_RESPONSE_MAX (16U * 1024U)
 #define STATUS_MAX_AXES 16
 
 /* 一轴的解析结果。字段缺失时 parsed 为 false，显示为 "-" 而不是 0。 */

@@ -27,7 +27,7 @@
  * command_socket_path.h。这里不再写死某个部署，main 解析失败就直接退出。 */
 static char g_socket_path[EMASTER_SOCKET_PATH_CAPACITY];
 #define DEFAULT_REFRESH_MS 200
-#define RESPONSE_MAX 2048
+#define RESPONSE_MAX (16U * 1024U)
 #define MAX_AXES 16
 
 typedef struct {

@@ -58,12 +58,18 @@ typedef struct {
  *
  * 1024 已经不够：状态回读每条轴约 110 字符，再加 0x607A 回读、0x6072/0x6080
  * 三项约 50 字符，九轴就是约 1500 字符，旧尺寸下客户端会拿到 "|TRUNC" ——
- * 也就是**轴数一多，恰好最需要看的那几轴被截掉**。4096 覆盖到约 25 轴；
- * 再多仍由 handler 里的 "|TRUNC" 显式标注，不会把截断当完整。
+ * 也就是**轴数一多，恰好最需要看的那几轴被截掉**。
+ *
+ * 4096 也不够。单轴实测 495 字节（含会话级字段），每轴段约 350 字节，12 轴约
+ * 4.3 KB——正好越过 4096，末尾几轴会被 TRUNC 截掉。取 16384：12 轴 4.3 KB、
+ * 16 轴（外部目标与观测帧的上限）约 5.7 KB，都留出两倍以上余量。再多仍由
+ * handler 里的 "|TRUNC" 显式标注，不会把截断当完整。
  */
+#define EMASTER_COMMAND_RESPONSE_BYTES 16384U
+
 typedef struct {
     bool success;
-    char message[4096];
+    char message[EMASTER_COMMAND_RESPONSE_BYTES];
 } emaster_command_response_t;
 
 /*
