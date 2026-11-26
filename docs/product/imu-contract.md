@@ -22,6 +22,30 @@
 1. **欧拉角是 Z-X-Y**，与多数平台默认的 Roll-X/Pitch-Y/Yaw-Z 不同。我方只用四元数，不用欧拉角输出，规避这一点。
 2. `system_time` 是**模组自己的开机毫秒计数**，不是 DC 时间，也不与主站时基同源。
 
+## 1.1 ESI 已拿到（HI15_415_169.xml，2026-11-26 官网下载）
+
+| 项 | 值 |
+| --- | --- |
+| Vendor / Product / Rev | `0x00131415` / `0x00009253` / 1 |
+| 设备类 | **ProfileNo 5001**（测量设备），不是 CiA 402 |
+| DC | **支持**：`DC-Synchron`，`AssignActivate=#x300`；另有 `SM-Synchron`（`#x0`） |
+| SM | `0x1000`/`0x1080` 邮箱各 128 B；`0x1100` 输出 **4 B**；`0x1400` 输入 **48 B** |
+| RxPDO | `0x1600` → `0x7000:01`（rev，UDINT，4 B）：**保留字段，必须写 0** |
+| TxPDO | `0x1A00` → `0x6000:01..0C`（12 × REAL/UDINT，48 B） |
+| CoE | `SdoInfo=true`、**`PdoAssign=false`、`PdoConfig=false`**、`CompleteAccess=true`、`DiagHistory=true`；另有 FoE |
+| 双 PDO 组 | 无，单一固定映射 |
+
+**结论**：DC 可用，**对齐不需要 `system_time`**——与关节同域、同 Sync0、同 1 ms 即可；
+`system_time` 只保留作新鲜度判据（官方例程也提示"设备时间可能重复，一次总线交换不一定对应新样本"）。
+
+## 1.2 现有工具链对这份 ESI 的行为（实测）
+
+`emaster_config.py add-device` 能吃下这份 ESI，PDO 事实也解析正确（rx 4 B / tx 48 B / 12 个子项），
+但**把它当成了 CiA 402 轴**：自动起草 csp/csv/cst 三种模式，并生成"停机判据"等只对轴有意义的项。
+
+所以缺的不是解析，是**角色**：ESI 里没有 `0x6040/0x6041/0x6060` 的设备，应被识别为传感器，
+而不是"模式待确认的轴"。
+
 ## 2 待确认（拿到 ESI 与指令手册后）
 
 | # | 问题 | 为什么必须问 |
