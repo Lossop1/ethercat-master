@@ -1,5 +1,7 @@
 #include "emaster/observation/wire.h"
 
+#include <string.h>
+
 /*
  * 头字段偏移。载荷之前固定 56 字节：
  *
