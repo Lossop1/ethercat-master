@@ -401,6 +401,13 @@ def _device_facts(
             "supports_pdo_configuration": constraints.supports_pdo_configuration,
             "supports_distributed_clocks": constraints.supports_distributed_clocks,
         },
+        # 设备级 ProfileNo。模块化设备的 ProfileNo 挂在 Module 下（上方已收），
+        # 非模块化设备（例如测量设备）挂在 Device/Profile 下。角色判定要靠它：
+        # CiA 402 与 Profile 5001（测量设备）在对象字典上完全不同。
+        "device_profile_numbers": [
+            _integer_text(value.text or "0", "Device/Profile/ProfileNo")
+            for value in device.findall("Profile/ProfileNo")
+        ],
         "default_pdo_assignment": _default_pdo_assignment(device),
         "object_dictionary": _object_dictionary(device, data_types or {}),
         "direct_pdos": {

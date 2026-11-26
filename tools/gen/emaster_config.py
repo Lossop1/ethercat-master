@@ -342,6 +342,39 @@ def add_device(args: argparse.Namespace) -> int:
                     "删掉策略档重跑本命令即可自动写入。",
                 )
             )
+    elif derived["protocol"].get("role") == "sensor":
+        # 传感器（测量设备）不是轴：没有模式、没有停机判据，也不进轴模型。
+        # 策略档只描述那一套固定映射 —— 它本来就是固定的一路 TxPDO。
+        # 传感器没有"模式"可挑，所以这一套映射直接取个固定的 id。
+        sensor_set = dict(derived["pdo_sets"][0])
+        sensor_set.setdefault("id", "direct")
+        policy = {
+            "schema_version": 1,
+            "profile_id": profile_id,
+            "reference_pdo_set_id": sensor_set["id"],
+            "supported_modes": {},
+            "pdo_sets": [sensor_set],
+        }
+        if derived_telemetry:
+            policy["slow_telemetry"] = derived_telemetry
+        notes.append(
+            (
+                "角色",
+                f"这是传感器（{derived['protocol']['profile']}）：没有模式、没有停机判据，"
+                "运行时只映射输入段，不走使能阶梯。量程、带宽、坐标系由厂商手册配置，"
+                "主站不改设备配置。",
+            )
+        )
+        if not derived["protocol"]["assign_activate_by_strategy"].get("dc"):
+            notes.append(
+                (
+                    "同步",
+                    "这份 ESI 没声明 DC，传感器只能按 SM 同步走，与关节不同拍；"
+                    "对齐要另做（system_time 或上位机插值）。",
+                )
+            )
+        _write_json(policy_path, policy)
+        policy_state = "新建，改了要重跑本命令"
     else:
         observed_modes = derived["protocol"]["supported_modes"]
         if not observed_modes:

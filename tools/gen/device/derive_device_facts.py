@@ -421,9 +421,54 @@ def _modes(
     return dict(sorted(modes.items()))
 
 
+def _role(objects: list[dict[str, Any]], profile_numbers: list[int]) -> str:
+    """判从站角色：行规号优先，对象字典兜底。
+
+    1. 设备级或模块级的 ProfileNo 为 402 → 轴；5001（测量设备）→ 传感器。
+       行规号是厂商对"这台设备属于哪一类"的直接声明，比翻对象字典更权威。
+    2. 没有行规号时看**对象字典**里有没有 0x6040 与 0x6041。不用 PDO 映射判：
+       CSP-only 驱动器可能只映射 6041、不映射 6040；模块化 ESI 换模块映射会变，
+       按当前选中的映射判会随选组震荡。对象字典是"这台设备实现了什么"，换映射
+       不变。
+    3. 两者都没有 → 按传感器处理（保守：不使能一个未知从站）。
+
+    判错的代价不对称：把传感器当轴，启动时会去使能一个没有状态机的从站，卡在
+    "使能未到达"；把轴当传感器，则它永远不会被使能。所以只有明确是 402 或
+    两个对象都在，才认轴。
+    """
+    if 402 in profile_numbers:
+        return "axis"
+    if 5001 in profile_numbers:
+        return "sensor"
+    indices = {entry["index"].lower() for entry in objects}
+    if "0x6040" in indices and "0x6041" in indices:
+        return "axis"
+    # 声明了别的行规、又找不到轴对象 → 按传感器处理（这是有证据的判定）。
+    # 什么证据都没有时仍按轴处理：既有 ESI 与检查夹具都走这条，改成传感器
+    # 会让一批"没写行规号"的驱动器被悄悄排除在轴模型之外。
+    if profile_numbers:
+        return "sensor"
+    return "axis"
+
+
+def _profile_label(role: str, numbers: list[int]) -> str:
+    if role == "axis":
+        return "CiA 402"
+    if numbers:
+        return f"Profile {numbers[0]}"
+    return "非 CiA 402"
+
+
 def derive(facts: dict[str, Any]) -> dict[str, Any]:
     device = facts["device"]
     modules = facts.get("modules") or []
+    objects = facts.get("object_dictionary") or []
+    # 行规号要收集设备级与所有模块级：模块化设备的 ProfileNo 挂在 Module 下，
+    # 只看设备级会漏，角色就会退到对象字典兜底。
+    profile_numbers = list(facts.get("device_profile_numbers") or [])
+    for module in modules:
+        profile_numbers.extend(module.get("profile_numbers") or [])
+    role = _role(objects, profile_numbers)
     return {
         "model": device.get("model"),
         "identity": {
@@ -433,7 +478,10 @@ def derive(facts: dict[str, Any]) -> dict[str, Any]:
             "revision": device["revision"],
         },
         "protocol": {
-            "profile": "CiA 402",
+            # 角色与行规：轴（CiA 402）还是传感器（如 Profile 5001 的测量设备）。
+            # 下游据此决定要不要起草模式、要不要停机判据、要不要进轴模型。
+            "role": role,
+            "profile": _profile_label(role, facts.get("device_profile_numbers") or []),
             "mailbox": "CoE",
             "supports_pdo_assignment": facts["capabilities"]["supports_pdo_assignment"],
             "supports_pdo_configuration": facts["capabilities"][
@@ -449,7 +497,8 @@ def derive(facts: dict[str, Any]) -> dict[str, Any]:
             "assign_activate_by_strategy": facts["synchronization"][
                 "assign_activate_by_strategy"
             ],
-            "supported_modes": _modes(modules, facts.get("object_dictionary") or []),
+            # 传感器没有"模式"这个概念：它只有一路固定的 TxPDO。给空集合，
+            "supported_modes": _modes(modules, objects) if role == "axis" else {},
         },
         # 对象字典里能直接认出的遥测对象。策略档缺这一项时 add-device
         # 用这份起草；已有策略档仍以策略档为准。

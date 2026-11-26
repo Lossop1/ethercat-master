@@ -163,7 +163,12 @@ def _supported_modes(facts: dict[str, Any], policy: dict[str, Any]) -> dict[str,
 
 def build(facts: dict[str, Any], policy: dict[str, Any], esi_path: str) -> dict[str, Any]:
     pdo_sets = _pdo_sets(facts, policy)
-    supported_modes = _supported_modes(facts, policy)
+    # 角色来自 ESI 的对象字典（见 derive_device_facts._role）。传感器不是轴：
+    # 没有模式、没有停机判据、也进不了轴模型。三样一起置空，下游只认一个信号，
+    # 而不是每处各自判断"它到底算不算轴"。
+    role = facts["protocol"].get("role", "axis")
+    is_sensor = role == "sensor"
+    supported_modes = {} if is_sensor else _supported_modes(facts, policy)
 
     merged: dict[str, Any] = {
         "schema_version": policy.get("schema_version", 1) + 1,
@@ -171,14 +176,18 @@ def build(facts: dict[str, Any], policy: dict[str, Any], esi_path: str) -> dict[
         "model": facts["model"],
         "identity": facts["identity"],
         "protocol": {
-            "profile": PROTOCOL_PROFILE,
+            "role": role,
+            "profile": facts["protocol"].get("profile", PROTOCOL_PROFILE),
             "mailbox": PROTOCOL_MAILBOX,
             "supports_pdo_assignment": facts["protocol"]["supports_pdo_assignment"],
             "supports_pdo_configuration": facts["protocol"]["supports_pdo_configuration"],
             "supports_distributed_clocks": facts["protocol"]["supports_distributed_clocks"],
             "assign_activate_by_strategy": facts["protocol"]["assign_activate_by_strategy"],
-            "safe_stop_status_mask": policy["safe_stop_status_mask"],
-            "safe_stop_status_value": policy["safe_stop_status_value"],
+            # 停机判据只对轴有意义；传感器没有状态机，不写这两项。
+            **({} if is_sensor else {
+                "safe_stop_status_mask": policy["safe_stop_status_mask"],
+                "safe_stop_status_value": policy["safe_stop_status_value"],
+            }),
             "supported_modes": supported_modes,
         },
         "reference_pdo_set_id": policy["reference_pdo_set_id"],
