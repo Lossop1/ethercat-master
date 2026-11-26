@@ -713,7 +713,7 @@ def main() -> int:
             path.write_text(text, encoding="utf-8", newline="\n")
             print(f"已写出 {path}")
     rows = runtime_rows(operations, motions)
-    args.flat_output.write_text("".join(f"{k}\t{v}\n" for k, v in rows), encoding="utf-8", newline="\n")
+    # schema_version 写在最前面：主站据此区分"旧版配置"与"配置写错"。\n    # 加一个键不改变任何已有语义；旧配置没有这一行，主站会明确报版本问题。\n    args.flat_output.write_text(\n        "schema_version\t1\n" + "".join(f"{k}\t{v}\n" for k, v in rows),\n        encoding="utf-8",\n        newline="\n",\n    )
     print(f"运行方案 {len(operations)} 份、运动方案 {len(motions)} 份，扁平记录 {len(rows)} 条")
     print(f"已写出 {args.flat_output}")
     return 0

@@ -42,10 +42,39 @@ static uint64_t fnv1a_bytes(uint64_t hash, const void *data, size_t size)
     return hash;
 }
 
-static bool load_one(size_t slot, const char *directory, const char *name,
-                     bool (*apply)(const emaster_config_reader_t *))
+/*
+ * 配置版本。没有这一条时，一份旧配置在加载失败时只会报"缺键"——用户分不清是
+ * 配置版本不对还是配置写错了，而这两件事的处置完全不同：前者重新生成，后者改配置。
+ *
+ * 只校验 runtime.flat：它是"运行方案 + 运动方案"的载体，字段演进最快；另外三个
+ * 文件的结构变更同样要升版本，但把版本号集中在一处，读取路径只多一次取值。
+ */
+#define EMASTER_CONFIG_SCHEMA_VERSION 1U
+
+static bool check_schema_version(size_t slot, const char *name)
 {
-    char path[512];
+    uint32_t version = 0U;
+
+    if (!emaster_config_reader_u32(&g_readers[slot], "schema_version", &version)) {
+        fprintf(stderr,
+                "配置版本缺失：%s 里没有 schema_version。这是一份旧版配置，"
+                "请用当前版本的 tools/gen/emaster_config.py build 重新生成。\n",
+                name);
+        return false;
+    }
+    if (version != EMASTER_CONFIG_SCHEMA_VERSION) {
+        fprintf(stderr,
+                "配置版本不符：%s 的 schema_version=%u，主站要求 %u。"
+                "请用当前版本的生成器重新生成配置。\n",
+                name, (unsigned)version, (unsigned)EMASTER_CONFIG_SCHEMA_VERSION);
+        return false;
+    }
+    return true;
+}
+
+static bool load_one(size_t slot, const char *directory, const char *name,
+                     bool (*apply)(const emaster_config_reader_t *), bool require_schema)
+{    char path[512];
     int written;
 
     written = snprintf(path, sizeof(path), "%s/%s", directory, name);
@@ -63,6 +92,7 @@ static bool load_one(size_t slot, const char *directory, const char *name,
     g_config_fingerprint = fnv1a_bytes(g_config_fingerprint, name, strlen(name) + 1U);
     g_config_fingerprint =
         fnv1a_bytes(g_config_fingerprint, g_readers[slot].buffer, g_readers[slot].size);
+    if (require_schema && !check_schema_version(slot, name)) { return false; }
     if (!apply(&g_readers[slot]))
     {
         /*
@@ -110,10 +140,10 @@ bool emaster_runtime_config_load(const char *directory)
     }
     g_config_fingerprint = EMASTER_CONFIG_FNV_OFFSET;
     /* 顺序不能颠倒：部署按 ID 引用前三者。 */
-    if (!load_one(0U, directory, "topologies.flat", emaster_generated_config_apply) ||
-        !load_one(1U, directory, "catalog.flat", emaster_generated_catalog_apply) ||
-        !load_one(2U, directory, "runtime.flat", emaster_generated_runtime_apply) ||
-        !load_one(3U, directory, "deployments.flat", emaster_generated_deployment_apply))
+    if (!load_one(0U, directory, "topologies.flat", emaster_generated_config_apply, false) ||
+        !load_one(1U, directory, "catalog.flat", emaster_generated_catalog_apply, false) ||
+        !load_one(2U, directory, "runtime.flat", emaster_generated_runtime_apply, true) ||
+        !load_one(3U, directory, "deployments.flat", emaster_generated_deployment_apply, false))
     {
         return false;
     }
