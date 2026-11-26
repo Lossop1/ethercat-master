@@ -799,6 +799,17 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
         }
         ++session->wkc_consecutive_errors;
         ++session->report->wkc_error_count;
+        /*
+         * 通信缺口：只记账，不参与判据。缺口期间收不到任何从站数据，所以这里记的是
+         * 缺口自身；驱动器侧状态在缺口结束时读一次 AL 再落进报告（见下面的恢复分支）。
+         */
+        if (!session->comm_gap_open) {
+            session->comm_gap_open = true;
+            session->comm_gap_start_exchange = session->exchange;
+            session->comm_gap_frames = 0U;
+            session->report->comm_gap_last_start_exchange = session->exchange;
+        }
+        ++session->comm_gap_frames;
         session->report->wkc_consecutive_errors = session->wkc_consecutive_errors;
         if (session->wkc_consecutive_errors > session->report->wkc_max_consecutive_errors) {
             session->report->wkc_max_consecutive_errors = session->wkc_consecutive_errors;
@@ -865,6 +876,29 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
         session->no_frame_consecutive_errors = 0U;
         session->report->wkc_consecutive_errors = 0U;
         session->report->wkc_no_frame_consecutive_errors = 0U;
+        /*
+         * 缺口刚恢复：记下终点与长度，并**立刻读一次 AL 状态**。
+         *
+         * 缺口期间主站看不到任何从站数据，"驱动器是否掉出 OP"事后只能靠这一次读
+         * 回答。用寄存器广播读（不发邮箱）：刚恢复的这一拍正是最不该停下来做邮箱
+         * 往返的时刻，与首次不符那一处的取法相同。
+         */
+        if (session->comm_gap_open) {
+            uint16_t brd_value = 0U;
+            const int brd_wkc =
+                ecx_BRD(&session->context.port, 0, ECT_REG_ALSTAT,
+                        (uint16_t)sizeof(brd_value), &brd_value,
+                        EMASTER_FIRST_MISMATCH_AL_TIMEOUT_US);
+
+            session->comm_gap_open = false;
+            session->report->comm_gap_last_end_exchange = session->exchange;
+            session->report->comm_gap_last_frames = session->comm_gap_frames;
+            if (brd_wkc > 0) {
+                session->report->comm_gap_recovered_al_state =
+                    (uint16_t)(etohs(brd_value) & UINT16_C(0x000F));
+                session->report->comm_gap_recovered_al_valid = true;
+            }
+        }
     }
     memset(&timing, 0, sizeof(timing));
     timing.exchange = session->exchange;

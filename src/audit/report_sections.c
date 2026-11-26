@@ -1608,9 +1608,9 @@ bool emaster_run_report_write(FILE *stream,
      * JavaScript 里丢精度；没加载过配置时为 null，不拿 0 冒充。不升版的话，旧读者
      * 会把"没有这一列"读成"配置没变"。
      */
-    REQUIRE_WRITE(fputs("{\"schema_version\":25,\"binary_version\":", stream) != EOF);
+    REQUIRE_WRITE(fputs("{\"schema_version\":26,\"binary_version\":", stream) != EOF);
     /*
-     * 25：报告新增 binary_version。配置指纹能回答"哪份配置"，回答不了"哪版二进制"；
+     * 26：新增通信缺口坐标与恢复后 AL 状态。缺口期间没有从站数据，能回答"驱动器\n     * 在这段缺口里是否掉出 OP"的只有恢复后那次读；不记它，报告只能证明主站丢过帧。\n     *\n     * 25：报告新增 binary_version。配置指纹能回答"哪份配置"，回答不了"哪版二进制"；
      * 复现一个问题时这两样都要。版本号来自构建时的 PROJECT_VERSION，没打标签时是
      * 工程版本号，仍能把两份报告分成不同批次。
      */
@@ -1675,6 +1675,11 @@ bool emaster_run_report_write(FILE *stream,
          */
         ",\"wkc_short_frame_window_max\":%" PRIu64
         ",\"wkc_no_frame_window_max\":%" PRIu64
+        ",\"comm_gap_last_start_exchange\":%" PRIu64
+        ",\"comm_gap_last_end_exchange\":%" PRIu64
+        ",\"comm_gap_last_frames\":%u"
+        ",\"comm_gap_recovered_al_state\":%u"
+        ",\"comm_gap_recovered_al_valid\":%s"
         ",\"fault_latched\":%s,"
         "\"safety_control_permitted\":%s,\"safety_blocking_reasons\":%" PRIu32
         ",\"safe_op_reached\":%s,\"op_reached\":%s,"
@@ -1739,6 +1744,11 @@ bool emaster_run_report_write(FILE *stream,
         report->wkc_no_frame_first_exchange,
         report->wkc_short_frame_window_max,
         report->wkc_no_frame_window_max,
+        report->comm_gap_last_start_exchange,
+        report->comm_gap_last_end_exchange,
+        (unsigned)report->comm_gap_last_frames,
+        (unsigned)report->comm_gap_recovered_al_state,
+        report->comm_gap_recovered_al_valid ? "true" : "false",
         report->fault_latched ? "true" : "false",
         report->safety_control_permitted ? "true" : "false",
         report->safety_blocking_reasons,

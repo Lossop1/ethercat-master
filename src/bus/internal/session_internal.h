@@ -141,6 +141,13 @@ typedef struct {
      */
     uint64_t no_frame_consecutive_errors;
     /*
+     * 通信缺口跟踪：只用于记录，不参与任何判据。缺口期间收不到从站数据，所以这里
+     * 记的是缺口自身的坐标；驱动器侧状态在缺口结束时读一次 AL 再落进报告。
+     */
+    bool comm_gap_open;
+    uint64_t comm_gap_start_exchange;
+    uint32_t comm_gap_frames;
+    /*
      * 累计阈值的滑动窗口计数，短帧与整帧缺失各一个。放在这里而不是本地静态变量：
      * 阈值判定分布在每次交换里，窗口必须跨周期存在，且必须随会话重建而清零。
      * 只有真出现错误时才被写入，因此健康周期上这两个结构一分钱不花。

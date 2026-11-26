@@ -1471,6 +1471,19 @@ typedef struct
     bool first_mismatch_present;
     uint64_t first_mismatch_exchange;
     int first_mismatch_wkc;
+    /*
+     * 通信缺口（连续 WKC 不符或整帧未回）与恢复后的驱动器侧状态。
+     *
+     * 缺口期间主站收不到任何从站数据，"驱动器当时处于什么状态"在物理上无法观测；
+     * 能记录的是缺口起止、缺了多少拍，以及**恢复后立刻读一次 AL 状态**——那一次
+     * 读到的才是"驱动器在这段缺口里是否掉出 OP、错误码是什么"。不给这一段，
+     * 报告只能证明主站丢过帧，证明不了驱动器经历过什么。
+     */
+    uint64_t comm_gap_last_start_exchange;
+    uint64_t comm_gap_last_end_exchange;
+    uint32_t comm_gap_last_frames;
+    uint16_t comm_gap_recovered_al_state;
+    bool comm_gap_recovered_al_valid;
     /* 首次截止超时对应的周期号（0 = 未出现）。 */
     uint64_t first_deadline_missed_exchange;
     /*
