@@ -130,6 +130,13 @@ emaster_dc_prepare_status_t emaster_soem_dc_prepare(
     for (axis_index = 0U; axis_index < plan->axis_count; ++axis_index)
     {
         const emaster_session_axis_plan_t *axis = &plan->axes[axis_index];
+        /* 位置来自配置，手改 flat 可能写出界；按实扫台数挡一道再索引。 */
+        if (axis->topology_slave->position == 0U ||
+            (size_t)axis->topology_slave->position > (size_t)slave_count)
+        {
+            status = EMASTER_DC_PREPARE_TOPOLOGY_MISMATCH;
+            goto cleanup;
+        }
         const ec_slavet *slave = &context.slavelist[axis->topology_slave->position];
         emaster_pdo_layout_t actual_layout;
         uint16_t sm2_value;
