@@ -105,6 +105,11 @@ MESSAGE_KEYS = [
     "control_session_homing_line",
     "control_session_unconfirmed",
     "control_session_unconfirmed_done",
+    # 汇总行的"停机来源"三态，外加一个兜底：来源表示谁要求停机，不表示停没停。
+    "control_session_stop_source_none",
+    "control_session_stop_source_application",
+    "control_session_stop_source_command",
+    "control_session_stop_source_unknown",
     "control_session_not_configured",
     "control_session_sdo_write_failed",
     "control_session_sdo_readback_failed",
