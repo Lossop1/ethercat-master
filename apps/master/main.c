@@ -20,6 +20,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
@@ -55,6 +58,74 @@ static bool application_stop_requested(void *user_data) {
     (void)user_data;
     return stop_requested != 0;
 }
+
+/*
+ * 运行标记：一个部署同时只能有一个主站实例，并且"上一轮是怎么结束的"要能看出来。
+ *
+ * 两件事用一个文件做：
+ *   1. 独占锁（flock）：第二个实例启动时拿不到锁，直接报错退出。没有这一条，
+ *      第二个实例会把第一个的套接字 unlink 掉，第一个还在跑却没人连得上。
+ *   2. 标记内容：启动时写入 pid 与时间；正常退出时由 atexit 删除。启动时若已经
+ *      存在且有内容，说明上一轮没走正常退出（崩溃、被 kill -9、断电），这时候
+ *      必须明说，否则用户会把上一轮留下的报告当成这一轮的。
+ *
+ * 放在报告的同一目录：那里本来就是"这一轮运行过"的落点，读写权限与生命周期一致。
+ * 崩溃时文件留在原地——那正是要留下的证据；下一次启动会覆盖它。
+ */
+static int running_marker_fd = -1;
+static char running_marker_path[PATH_MAX];
+
+static void running_marker_release(void) {
+    if (running_marker_fd >= 0) {
+        (void)unlink(running_marker_path);
+        (void)close(running_marker_fd);
+        running_marker_fd = -1;
+    }
+}
+
+/* 返回 1 = 拿到锁；0 = 已被别的实例占用；-1 = 路径不可用（不阻塞启动）。 */
+static int running_marker_acquire(const char *report_path, bool *previous_unclean) {
+    const char *slash;
+    size_t dir_length;
+    char buffer[128];
+    ssize_t content;
+
+    if (previous_unclean != NULL) {
+        *previous_unclean = false;
+    }
+    if (report_path == NULL) {
+        return -1;
+    }
+    slash = strrchr(report_path, '/');
+    dir_length = (slash == NULL) ? 0U : (size_t)(slash - report_path);
+    if (dir_length == 0U) {
+        (void)snprintf(running_marker_path, sizeof(running_marker_path), "%s.running",
+                       report_path);
+    } else {
+        (void)snprintf(running_marker_path, sizeof(running_marker_path), "%.*s/%s.running",
+                       (int)dir_length, report_path, slash + 1);
+    }
+    running_marker_fd = open(running_marker_path, O_RDWR | O_CREAT | O_CLOEXEC, 0644);
+    if (running_marker_fd < 0) {
+        return -1;
+    }
+    if (flock(running_marker_fd, LOCK_EX | LOCK_NB) != 0) {
+        (void)close(running_marker_fd);
+        running_marker_fd = -1;
+        return 0;
+    }
+    content = read(running_marker_fd, buffer, sizeof(buffer) - 1U);
+    if (content > 0 && previous_unclean != NULL) {
+        *previous_unclean = true;
+    }
+    if (ftruncate(running_marker_fd, 0) != 0) {
+        /* 写不进去不影响锁的语义；标记内容只是辅助信息。 */
+    }
+    (void)lseek(running_marker_fd, 0, SEEK_SET);
+    (void)dprintf(running_marker_fd, "pid=%ld\n", (long)getpid());
+    return 1;
+}
+
 
 /*
  * 客户端失活超时：外部目标超过此时间未更新则切换到保持模式（HOLD）。
@@ -558,6 +629,31 @@ int main(int argc, char **argv) {
     if (!install_signal_handlers()) {
         fputs(emaster_text(EMASTER_TEXT_CONTROL_SESSION_SIGNAL_FAILED), stderr);
         return 1;
+    }
+
+    /*
+     * 运行标记与单实例锁。位置在信号处理之后、建会话之前：那之前的失败与"这一轮
+     * 能不能跑"无关，不必留痕；此后任何退出路径都走 atexit，只有崩溃才留下标记。
+     */
+    {
+        bool previous_unclean = false;
+        int marker = running_marker_acquire(deployment->run_report_path, &previous_unclean);
+
+        if (marker == 0) {
+            fprintf(stderr, "错误：这个部署已有主站实例在运行（%s 被占用）\n",
+                    running_marker_path);
+            fputs("先停掉那个实例，或换一个 --deployment。\n", stderr);
+            return 1;
+        }
+        if (marker == 1) {
+            if (previous_unclean) {
+                fprintf(stderr,
+                        "[警告] 上一轮主站没有正常退出：%s 没有被清理。"
+                        "上一次的报告可能不是这一轮的，看报告里的 generated_at_utc。\n",
+                        running_marker_path);
+            }
+            (void)atexit(running_marker_release);
+        }
     }
     if (deployment->topology == NULL) {
         fprintf(stderr, "错误：部署配置 '%s' 未指定拓扑\n", deployment->deployment_id);
