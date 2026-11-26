@@ -201,6 +201,11 @@ def build_parser():
     parser.add_argument("--tau", type=int, default=0,
                         help="每轴力矩原始值（0x6071）。只在该轴的运行方案把 target_torque "
                              "声明进 required_rx_fields 时才写进过程映像；未声明时主站忽略它")
+    parser.add_argument("--kp", type=int, default=0,
+                        help="每轴 MIT 刚度（0x2013:01）。0 表示“不给”，主站按未声明处理；"
+                             "协议目前没有“显式写 0”的表达，撤刚度只能靠 shutdown 或换运行方案")
+    parser.add_argument("--kd", type=int, default=0,
+                        help="每轴 MIT 阻尼（0x2013:02）。0 的含义同 --kp")
     parser.add_argument("--seq-start", type=int, default=1, help="首个序号，默认 1")
     parser.add_argument("--axes", type=int, default=None,
                         help="离线模式下的轴数（--dry-run 时用）")
@@ -291,7 +296,7 @@ def main(argv=None):
             if deadline is not None and now > deadline:
                 break
             targets = next(generator)
-            axes = [(q, 0, args.tau, 0, 0) for q in targets]
+            axes = [(q, 0, args.tau, args.kp, args.kd) for q in targets]
             record = encode_record(sequence, time.monotonic_ns() - origin, axes, args.mode)
             try:
                 sock.sendall(record)
