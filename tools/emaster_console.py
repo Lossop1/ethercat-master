@@ -22,7 +22,7 @@ EtherCAT 主站手动控制台（香橙派上的全屏面板）
    每拍继续重发同一个 607A。所以"松手就停"是天然的，不会掉使能。
 3. stop/shutdown 让主站**真的停机**（走安全门→全轴 SAFE_STOP→写报告），与 SIGINT
    是同一条路（P12.1 之前它是空操作，只置报告字段）。生效在下一拍，所以面板的
-   m 键（SIGINT）仍然是立刻的那一条。quick_stop 设的目标下一拍就被安全门改回
+   m 键（SIGINT）仍然是立刻的那一条。halt 设的目标下一拍就被安全门改回
    OPERATION_ENABLED。**halt 1 是唯一粘性、不会被覆盖的暂停手段**（急停用它）。
 4. 驱动器的软限位（0x607D）报的是 int32 全范围，等于没设；主站也不会因此拦。
    本工具的 ±范围 是**自己划的线**，不是驱动器的限制。
@@ -666,27 +666,6 @@ class Engine:
             self.message = "已急停（halt 1），目标冻结；按 r 恢复"
         else:
             self.message = f"急停命令没有回音：{response}"
-
-    def quick_stop_all(self):
-        """CiA402 快停（控制字 bit2）+ 冻结目标。
-
-        与 halt_all 的区别是**在谁那儿生效**：halt 只是主站控制字的 bit8，主站那道
-        安全门的事；quick_stop 是发给驱动器的 CiA402 动作，驱动器自己按 0x605A 定义
-        的方式减速。所以它比 halt 更"底层"，也更要紧——降速期间轴是真在动的。
-
-        快停之后驱动器一般停在 Switch On Disabled，恢复要用 fault_reset 重新使能
-        （resume_all 里就带这一步）。这里照样把 desired 冻结到 commanded：不冻的话，
-        快停刚结束、控制拍就会把刚才那批目标重发一遍，轴又走了。
-        """
-        response = self.client.command("quick_stop")
-        for index in range(self.axis_count):
-            self.desired[index] = self.commanded[index]
-        self.ticks_left = 0
-        self.halted = True
-        if response and response.startswith("OK"):
-            self.message = "已发快停（quick_stop），目标冻结；恢复用「复位」"
-        else:
-            self.message = f"快停命令没有回音：{response}"
 
     def resume_all(self):
         """复位：先解除 halt，再发一次 fault_reset。"""

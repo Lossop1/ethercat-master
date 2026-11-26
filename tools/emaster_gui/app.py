@@ -262,11 +262,7 @@ class MainWindow(QMainWindow):
         self.resume_button = QPushButton("复位（清故障）")
         self.resume_button.setToolTip("发 halt 0 再 fault_reset：解除暂停并把驱动器拉回使能")
         self.resume_button.clicked.connect(lambda: self._request("resume"))
-        self.quick_stop_button = QPushButton("快停")
-        self.quick_stop_button.setToolTip(
-            "发 quick_stop：驱动器按 0x605A 自己减速停车（CiA402 的 bit2）。"
-            "降速期间轴是真在动的，恢复要用「复位」")
-        self.quick_stop_button.clicked.connect(self._quick_stop)
+
         self.home_button = QPushButton("回启动位置")
         self.home_button.setToolTip("所有轴一起回到本次会话的启动位置")
         self.home_button.clicked.connect(lambda: self._request("home"))
@@ -275,7 +271,7 @@ class MainWindow(QMainWindow):
         self.reanchor_button.clicked.connect(lambda: self._request("reanchor"))
 
         stops = QHBoxLayout()
-        for button in (self.halt_button, self.resume_button, self.quick_stop_button,
+        for button in (self.halt_button, self.resume_button,
                        self.home_button, self.reanchor_button):
             stops.addWidget(button)
         stops.addWidget(_wrap_note("这五个都不会让主站停机。真要停机：命令协议的 "
@@ -507,15 +503,6 @@ class MainWindow(QMainWindow):
             return
         self.session.request(action, *args)
 
-    def _quick_stop(self):
-        if not self.args.no_confirm:
-            answer = QMessageBox.question(
-                self, "快停", "快停会按驱动器 0x605A 的方式减速停车，期间轴是真的在动。\n"
-                              "确认要发吗？",
-                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
-            if answer != QMessageBox.Yes:
-                return
-        self._request("quick_stop")
 
     def _walk(self):
         if not self.args.no_confirm:

@@ -317,10 +317,14 @@ static void *listen_thread(void *arg)
         {
             command.type = EMASTER_COMMAND_SHUTDOWN;
         }
-        else if (bytes_read >= 10 && strncmp(buffer, "quick_stop", 10) == 0 &&
-                 (buffer[10] == '\n' || buffer[10] == '\0'))
+        else if (bytes_read >= 6 && strncmp(buffer, "freeze", 6) == 0 &&
+                 (buffer[6] == '\n' || buffer[6] == '\0' ||
+                  (bytes_read >= 9 && strncmp(buffer + 6, " off", 4) == 0)))
         {
-            command.type = EMASTER_COMMAND_QUICK_STOP;
+            command.type = EMASTER_COMMAND_FREEZE;
+            if (bytes_read >= 9 && strncmp(buffer + 6, " off", 4) == 0) {
+                (void)snprintf(command.payload, sizeof(command.payload), "0");
+            }
         }
         else if (bytes_read >= 5 && strncmp(buffer, "halt ", 5) == 0)
         {

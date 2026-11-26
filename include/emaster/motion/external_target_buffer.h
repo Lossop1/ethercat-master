@@ -47,6 +47,16 @@ typedef struct
     int32_t torques[EMASTER_EXTERNAL_TARGET_MAX_AXES];
     int32_t kp[EMASTER_EXTERNAL_TARGET_MAX_AXES];
     int32_t kd[EMASTER_EXTERNAL_TARGET_MAX_AXES];
+    /*
+     * 冻结：主站自己把全部轴停在“冻结那一刻的实际位置”并保持使能，期间**不采纳**
+     * 客户端送来的目标。用于“上位机与实际情况矛盾时由主站兜底”——机器人已经倒下，
+     * 上游还在按站立姿态下发目标。
+     *
+     * 冻结与恢复都走命令口：`freeze` 冻住，`freeze off` 恢复。不采用“收到新目标就
+     * 自动恢复”：那会让上游一次正常的下发悄悄解冻，与设计意图相反。
+     */
+    int      frozen;
+    int32_t  frozen_positions[EMASTER_EXTERNAL_TARGET_MAX_AXES];
     /* 最新一条记录携带的客户端序号与客户端时标，原样存下，供丢包与年龄判定。 */
     uint64_t sequence;
     uint64_t client_time_ns;

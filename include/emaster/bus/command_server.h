@@ -25,7 +25,7 @@ typedef enum {
     EMASTER_COMMAND_STOP_MOTION,         /* 停止运动 */
     EMASTER_COMMAND_SET_EXTERNAL_TARGET, /* 设置外部位置目标 */
     EMASTER_COMMAND_SHUTDOWN,            /* 请求优雅关闭 */
-    EMASTER_COMMAND_QUICK_STOP,          /* 触发全轴 Quick Stop（控制字 0x0002） */
+    EMASTER_COMMAND_FREEZE,              /* 冻结：停在当前实际位置并保持使能，不采纳客户端目标；payload "0" 恢复 */
     EMASTER_COMMAND_HALT,                /* 设置全轴 Halt 位（控制字 bit8），payload: "1"=置位 "0"=清零 */
     EMASTER_COMMAND_FAULT_RESET,         /* 触发全轴 Fault Reset（控制字 0x0080） */
     EMASTER_COMMAND_RECOVER_AXIS,        /* P2.5: 恢复单个故障轴，payload: 轴索引 */

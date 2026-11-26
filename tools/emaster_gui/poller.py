@@ -289,8 +289,7 @@ class CommandSession(QThread):
     def _do_resume(self, engine):
         engine.resume_all()
 
-    def _do_quick_stop(self, engine):
-        engine.quick_stop_all()
+
 
     def _do_reanchor(self, engine):
         engine.reanchor()

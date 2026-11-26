@@ -194,6 +194,23 @@ static emaster_position_target_source_result_t position_target_source(
             if (has_external_targets) {
                 for (i = 0; i < axis_count && i < EMASTER_EXTERNAL_TARGET_MAX_AXES; i++) {
                     /*
+                     * 冻结：主站把该轴钉在冻住那一刻的实际位置，期间不采纳客户端目标。
+                     * 其它量一律不给（力矩/速度前馈为 0、Kp/Kd 沿用运行方案里的固定值），
+                     * 与"守住当前位置"这一个意图保持一致。
+                     */
+                    if (buf->frozen) {
+                        targets[i].value = buf->frozen_positions[i];
+                        targets[i].torque = 0;
+                        targets[i].torque_present = false;
+                        targets[i].velocity = 0;
+                        targets[i].velocity_present = false;
+                        targets[i].kp = 0;
+                        targets[i].kd = 0;
+                        targets[i].kp_present = false;
+                        targets[i].kd_present = false;
+                        continue;
+                    }
+                    /*
                      * 这一格装的是"本轴的目标量"，不是恒定的位置：CSV 装速度、
                      * CST 装力矩。以前这里恒取 positions，于是 CSV 部署下客户端
                      * 送来的 q 被当成目标速度写进 0x60FF，真正的 dq 没人读。

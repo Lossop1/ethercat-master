@@ -1953,16 +1953,33 @@ emaster_control_session_status_t emaster_soem_session_run(emaster_soem_session_t
                             response.success = true;
                             break;
 
-                        case EMASTER_COMMAND_QUICK_STOP: {
-                            size_t axis_idx;
-                            for (axis_idx = 0U; axis_idx < session->plan->axis_count; ++axis_idx)
-                            {
-                                emaster_cia402_controller_set_goal(
-                                    &session->controllers[axis_idx],
-                                    EMASTER_CIA402_GOAL_QUICK_STOP);
+                        case EMASTER_COMMAND_FREEZE: {
+                            emaster_external_target_buffer_t *freeze_buf =
+                                session->external_target_buffer;
+                            bool enable = !(command.payload[0] == '0');
+
+                            if (freeze_buf == NULL) {
+                                (void)snprintf(response.message, sizeof(response.message),
+                                    "freeze only applies to external-target sessions");
+                                response.success = false;
+                                break;
                             }
+                            pthread_mutex_lock(&freeze_buf->mutex);
+                            if (enable) {
+                                size_t axis_idx;
+                                for (axis_idx = 0U; axis_idx < session->plan->axis_count;
+                                     ++axis_idx) {
+                                    freeze_buf->frozen_positions[axis_idx] =
+                                        session->axes[axis_idx].actual_position;
+                                }
+                                freeze_buf->frozen = 1;
+                            } else {
+                                freeze_buf->frozen = 0;
+                            }
+                            pthread_mutex_unlock(&freeze_buf->mutex);
                             (void)snprintf(response.message, sizeof(response.message),
-                                "quick stop requested for %zu axes",
+                                "%s: %zu axes held at current position",
+                                enable ? "frozen" : "resumed",
                                 session->plan->axis_count);
                             response.success = true;
                             break;
