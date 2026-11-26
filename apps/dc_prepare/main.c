@@ -224,6 +224,7 @@ int main(int argc, char **argv)
     if (!confirm_prepare(deployment, plan.axis_count))
     {
         free(plan_axes);
+        free(plan_sensors);
         free(results);
         return 1;
     }
@@ -250,6 +251,7 @@ int main(int argc, char **argv)
                 prepare_status_text(prepare_status));
     }
     free(plan_axes);
+    free(plan_sensors);
     free(results);
     return prepare_status == EMASTER_DC_PREPARE_OK ? 0 : 1;
 }

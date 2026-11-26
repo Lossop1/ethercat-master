@@ -623,6 +623,13 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
             return status;
         }
     }
+    /* 报告里的传感器数组有固定容量；超出部分不复制，数量按实际复制的报。 */
+    session->report->sensor_count = 0U;
+    for (sensor_index = 0U;
+         sensor_index < session->plan->sensor_count && sensor_index < 8U; ++sensor_index) {
+        session->report->sensors[sensor_index] = session->sensors[sensor_index];
+        session->report->sensor_count = sensor_index + 1U;
+    }
     session->process_map_ready = true;
     for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
         if (session->plan->axes[axis_index].operation_profile->sync_strategy ==
@@ -639,6 +646,19 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
         }
     }
     session->report->dc_required = session->dc_required;
+    /*
+     * 传感器必须与轴在同一个 DC 域里：把 IMU 放进这条总线的唯一理由就是同拍。
+     * 没有任何轴启用 DC 时，下面那段传感器 DC 配置整段不会执行，传感器会按 SM
+     * 同步跑 —— 与关节差半拍，而且从报告里看不出来。宁可拒绝启动。
+     */
+    if (session->plan->sensor_count > 0U && !session->dc_required) {
+        fprintf(stderr,
+                "配置了 %zu 台传感器，但没有任何轴启用 DC：传感器只能与关节同 DC 域，"
+                "拒绝启动\n",
+                session->plan->sensor_count);
+        status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
+        return status;
+    }
     if (session->dc_required) {
         uint32_t cycle_value;
         uint16_t activation;

@@ -392,3 +392,126 @@ bool emaster_observation_wire_decode_frame(const uint8_t *buffer,
     }
     return true;
 }
+
+bool emaster_observation_wire_encode_sensor(const emaster_observation_wire_sensor_sample_t *sample,
+                                            uint8_t *buffer,
+                                            size_t capacity,
+                                            size_t *written)
+{
+    size_t total;
+    size_t offset;
+    uint16_t index;
+
+    if (sample == NULL || buffer == NULL || written == NULL)
+    {
+        return false;
+    }
+    if (sample->sensor_count > (uint16_t)EMASTER_OBSERVATION_WIRE_MAX_SENSORS)
+    {
+        return false;
+    }
+    total = (size_t)EMASTER_OBSERVATION_WIRE_HEADER_BYTES;
+    for (index = 0U; index < sample->sensor_count; ++index)
+    {
+        if (sample->sensors[index].bytes > EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX)
+        {
+            return false;
+        }
+        total += 8U + (size_t)sample->sensors[index].bytes;
+    }
+    if (capacity < total || total > (size_t)UINT16_MAX)
+    {
+        return false;
+    }
+
+    buffer[WIRE_OFF_MAGIC] = EMASTER_OBSERVATION_WIRE_MAGIC_0;
+    buffer[WIRE_OFF_MAGIC + 1U] = EMASTER_OBSERVATION_WIRE_MAGIC_1;
+    buffer[WIRE_OFF_VERSION] = (uint8_t)EMASTER_OBSERVATION_WIRE_VERSION;
+    buffer[WIRE_OFF_KIND] = (uint8_t)EMASTER_OBSERVATION_WIRE_KIND_SENSOR;
+    wire_store_u16(buffer, WIRE_OFF_FRAME_BYTES, (uint16_t)total);
+    wire_store_u16(buffer, WIRE_OFF_AXIS_COUNT, sample->sensor_count);
+    wire_store_u32(buffer, WIRE_OFF_FLAGS, 0U);
+    wire_store_u32(buffer, WIRE_OFF_WKC, 0U);
+    wire_store_u64(buffer, WIRE_OFF_PUBLISH_INDEX, sample->publish_index);
+    wire_store_u64(buffer, WIRE_OFF_CYCLE, sample->cycle);
+    wire_store_u64(buffer, WIRE_OFF_MONOTONIC_NS, sample->monotonic_ns);
+    wire_store_u64(buffer, WIRE_OFF_DEADLINE_NS, 0U);
+    wire_store_u64(buffer, WIRE_OFF_INTERVAL_NS, 0U);
+
+    offset = (size_t)EMASTER_OBSERVATION_WIRE_HEADER_BYTES;
+    for (index = 0U; index < sample->sensor_count; ++index)
+    {
+        const emaster_observation_wire_sensor_t *sensor = &sample->sensors[index];
+
+        wire_store_u16(buffer, offset, sensor->position);
+        wire_store_u16(buffer, offset + 2U, sensor->flags);
+        wire_store_u16(buffer, offset + 4U, sensor->bytes);
+        wire_store_u16(buffer, offset + 6U, 0U);
+        memcpy(buffer + offset + 8U, sensor->payload, (size_t)sensor->bytes);
+        offset += 8U + (size_t)sensor->bytes;
+    }
+    *written = total;
+    return true;
+}
+
+bool emaster_observation_wire_decode_sensor(const uint8_t *buffer,
+                                            size_t length,
+                                            emaster_observation_wire_sensor_sample_t *sample)
+{
+    uint16_t total;
+    uint16_t count;
+    uint16_t index;
+    size_t offset;
+
+    if (buffer == NULL || sample == NULL || length < (size_t)EMASTER_OBSERVATION_WIRE_HEADER_BYTES)
+    {
+        return false;
+    }
+    if (buffer[WIRE_OFF_MAGIC] != EMASTER_OBSERVATION_WIRE_MAGIC_0 ||
+        buffer[WIRE_OFF_MAGIC + 1U] != EMASTER_OBSERVATION_WIRE_MAGIC_1 ||
+        buffer[WIRE_OFF_VERSION] != (uint8_t)EMASTER_OBSERVATION_WIRE_VERSION ||
+        buffer[WIRE_OFF_KIND] != (uint8_t)EMASTER_OBSERVATION_WIRE_KIND_SENSOR)
+    {
+        return false;
+    }
+    total = wire_load_u16(buffer, WIRE_OFF_FRAME_BYTES);
+    if ((size_t)total != length)
+    {
+        return false;
+    }
+    count = wire_load_u16(buffer, WIRE_OFF_AXIS_COUNT);
+    if (count > (uint16_t)EMASTER_OBSERVATION_WIRE_MAX_SENSORS)
+    {
+        return false;
+    }
+
+    memset(sample, 0, sizeof(*sample));
+    sample->publish_index = wire_load_u64(buffer, WIRE_OFF_PUBLISH_INDEX);
+    sample->cycle = wire_load_u64(buffer, WIRE_OFF_CYCLE);
+    sample->monotonic_ns = wire_load_u64(buffer, WIRE_OFF_MONOTONIC_NS);
+    sample->sensor_count = count;
+
+    offset = (size_t)EMASTER_OBSERVATION_WIRE_HEADER_BYTES;
+    for (index = 0U; index < count; ++index)
+    {
+        emaster_observation_wire_sensor_t *sensor = &sample->sensors[index];
+        size_t payload_bytes;
+
+        if (offset + 8U > length)
+        {
+            return false;
+        }
+        sensor->position = wire_load_u16(buffer, offset);
+        sensor->flags = wire_load_u16(buffer, offset + 2U);
+        sensor->bytes = wire_load_u16(buffer, offset + 4U);
+        payload_bytes = (size_t)sensor->bytes;
+        if (payload_bytes > EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX ||
+            offset + 8U + payload_bytes > length)
+        {
+            return false;
+        }
+        memcpy(sensor->payload, buffer + offset + 8U, payload_bytes);
+        offset += 8U + payload_bytes;
+    }
+    return offset == length;
+}

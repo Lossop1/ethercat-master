@@ -536,8 +536,8 @@ int main(int argc, char **argv)
      * 时间，现场改了配置再跑，中间的差异全靠人记。升到 24 的理由：逐轴多了首次使能时
      * 的 0x6041——停机判据掩码要由"使能时长什么样、停住时长什么样"推出，23 及以前
      * 报告里只有停住后的值。 */
-    check(strstr(text, "\"schema_version\":27") != NULL,
-          "schema_version 是 27（新增运行记录路径）");
+    check(strstr(text, "\"schema_version\":28") != NULL,
+          "schema_version 是 28（新增传感器段）");
     check(strstr(text, "\"binary_version\":\"") != NULL,
           "报告带构建版本，复现时能确定是哪版二进制");
     check(strstr(text,

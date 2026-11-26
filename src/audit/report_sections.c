@@ -1608,7 +1608,7 @@ bool emaster_run_report_write(FILE *stream,
      * JavaScript 里丢精度；没加载过配置时为 null，不拿 0 冒充。不升版的话，旧读者
      * 会把"没有这一列"读成"配置没变"。
      */
-    REQUIRE_WRITE(fputs("{\"schema_version\":27,\"binary_version\":", stream) != EOF);
+    REQUIRE_WRITE(fputs("{\"schema_version\":28,\"binary_version\":", stream) != EOF);
     /*
      * 26：新增通信缺口坐标与恢复后 AL 状态。缺口期间没有从站数据，能回答"驱动器\n     * 在这段缺口里是否掉出 OP"的只有恢复后那次读；不记它，报告只能证明主站丢过帧。\n     *\n     * 25：报告新增 binary_version。配置指纹能回答"哪份配置"，回答不了"哪版二进制"；
      * 复现一个问题时这两样都要。版本号来自构建时的 PROJECT_VERSION，没打标签时是
@@ -1627,6 +1627,29 @@ bool emaster_run_report_write(FILE *stream,
     {
         REQUIRE_WRITE(fputs("null", stream) != EOF);
     }
+    /* 传感器段：没有传感器时也写一个空数组，读者不必区分"没有"与"没写"。 */
+    REQUIRE_WRITE(fputs(",\"sensors\":[", stream) != EOF);
+    for (size_t sensor_index = 0U; sensor_index < report->sensor_count; ++sensor_index)
+    {
+        const emaster_control_session_sensor_result_t *sensor = &report->sensors[sensor_index];
+
+        REQUIRE_WRITE(fputs(sensor_index == 0U ? "{" : ",{", stream) != EOF);
+        REQUIRE_WRITE(fprintf(stream,
+                              "\"position\":%u,\"identity_match\":%s,\"process_map_match\":%s,"
+                              "\"input_bytes\":%u,\"input_offset_bytes\":%zu,\"dc_configured\":%s,"
+                              "\"sync0_active\":%s,\"observed_cycle_ns\":%u,"
+                              "\"observed_assign_activate\":%u",
+                              (unsigned)sensor->position,
+                              sensor->identity_match ? "true" : "false",
+                              sensor->process_map_match ? "true" : "false",
+                              (unsigned)sensor->input_bytes, sensor->input_offset_bytes,
+                              sensor->dc_configured ? "true" : "false",
+                              sensor->sync0_active ? "true" : "false",
+                              (unsigned)sensor->observed_cycle_ns,
+                              (unsigned)sensor->observed_assign_activate) > 0);
+        REQUIRE_WRITE(fputs("}", stream) != EOF);
+    }
+    REQUIRE_WRITE(fputs("]", stream) != EOF);
     REQUIRE_WRITE(fputs(",\"deployment\":{\"id\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, plan->deployment->deployment_id));
     REQUIRE_WRITE(fputs(",\"hostname\":", stream) != EOF);

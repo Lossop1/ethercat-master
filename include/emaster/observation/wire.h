@@ -51,7 +51,15 @@ typedef enum
      *
      * 早先的判断是"每帧自描述就够了、不需要事务头"，错在把"帧的长度"当成了"流的长度"。
      */
-    EMASTER_OBSERVATION_WIRE_KIND_DUMP = 2U
+    EMASTER_OBSERVATION_WIRE_KIND_DUMP = 2U,
+    /*
+     * 传感器样本。与 FRAME 并列的独立消息，不混进 440 字节的轴帧。
+     *
+     * 理由：帧是定长结构、解码端按固定偏移硬解，往里塞传感器段要同时改所有消费者；
+     * 而 kind 的存在就是为了让格式能长大 —— 旧客户端遇到不认识的 kind 会响亮失败，
+     * 不会按旧偏移解出错位的数字（见本文件开头关于版本号的说明）。
+     */
+    EMASTER_OBSERVATION_WIRE_KIND_SENSOR = 3U
 } emaster_observation_wire_kind_t;
 
 /* 头的字节数。 */
@@ -143,6 +151,52 @@ bool emaster_observation_wire_encode_frame(const emaster_observation_frame_t *fr
 bool emaster_observation_wire_decode_header(const uint8_t *buffer,
                                             size_t length,
                                             emaster_observation_wire_header_t *header);
+
+/*
+ * 传感器样本消息。布局（头后跟载荷，全部小端）：
+ *
+ *   header（56 字节，kind=3，axis_count 字段复用为 sensor_count，
+ *           frame_bytes 为整条消息长度）
+ *   每个传感器条目：position u16、flags u16、bytes u16、reserved u16、raw[bytes]
+ *
+ * flags 位：0=本拍有效，1=陈旧（设备没更新），2=缺失（读不到）。
+ *
+ * reserved 让每个条目起点 8 字节对齐：raw 是任意字节串，不对齐时后续条目的 u16
+ * 会落在奇数偏移上，逐字节读写虽正确，但调试工具按结构体看会错位。
+ */
+#define EMASTER_OBSERVATION_WIRE_MAX_SENSORS 8U
+#define EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX 64U
+#define EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_VALID 0x0001U
+#define EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_STALE 0x0002U
+#define EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_MISSING 0x0004U
+
+typedef struct
+{
+    uint16_t position;
+    uint16_t flags;
+    uint16_t bytes;
+    uint8_t payload[EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX];
+} emaster_observation_wire_sensor_t;
+
+typedef struct
+{
+    uint64_t publish_index;
+    uint64_t cycle;
+    uint64_t monotonic_ns;
+    uint16_t sensor_count;
+    emaster_observation_wire_sensor_t sensors[EMASTER_OBSERVATION_WIRE_MAX_SENSORS];
+} emaster_observation_wire_sensor_sample_t;
+
+/* 编码一条传感器样本消息。条数超限或任一条目 bytes 超限时返回 false。 */
+bool emaster_observation_wire_encode_sensor(const emaster_observation_wire_sensor_sample_t *sample,
+                                            uint8_t *buffer,
+                                            size_t capacity,
+                                            size_t *written);
+
+/* 解一条传感器样本消息。kind、长度、条数、条目长度任何一处不自洽都返回 false。 */
+bool emaster_observation_wire_decode_sensor(const uint8_t *buffer,
+                                            size_t length,
+                                            emaster_observation_wire_sensor_sample_t *sample);
 
 /*
  * 解一条完整的 FRAME 消息。header 非 NULL 时一并回填（调用者常需要 frame_bytes

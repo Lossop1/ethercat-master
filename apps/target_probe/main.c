@@ -547,6 +547,7 @@ int main(int argc, char **argv)
     print_probe_summary(&ramp, &report, plan.axis_count);
     emaster_control_session_report_destroy(&report);
     free(plan_axes);
+    free(plan_sensors);
     free(results);
     return session_status == EMASTER_CONTROL_SESSION_OK ? 0 : 1;
 }

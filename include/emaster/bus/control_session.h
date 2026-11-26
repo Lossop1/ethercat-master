@@ -1557,6 +1557,14 @@ typedef struct
     emaster_cycle_trace_t cycle_trace;
     emaster_cycle_failure_t first_cycle_failure;
     emaster_runtime_failure_t first_runtime_failure;
+    /*
+     * 传感器段：身份、映像与 DC 的结果。
+     *
+     * 没有这一段时，传感器配错位置/长度只在 stderr 出现一次，报告里只剩一句
+     * BUS_TOPOLOGY 泛化文案——而报告是事后唯一能翻的东西。
+     */
+    size_t sensor_count;
+    emaster_control_session_sensor_result_t sensors[8];
     emaster_run_audit_t audit;
 } emaster_control_session_report_t;
 

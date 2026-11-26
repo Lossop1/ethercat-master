@@ -808,6 +808,7 @@ int main(int argc, char **argv) {
     if (!install_rt_primitives(deployment)) {
         fputs("错误：RT 初始化失败，拒绝进入 OP\n", stderr);
         free(plan_axes);
+        free(plan_sensors);
         free(results);
         return 1;
     }
@@ -955,6 +956,7 @@ int main(int argc, char **argv) {
     emaster_master_console_result(&plan, &report, report_published);
     emaster_control_session_report_destroy(&report);
     free(plan_axes);
+    free(plan_sensors);
     free(results);
     return session_status == EMASTER_CONTROL_SESSION_OK && report_published ? 0 : 1;
 }
