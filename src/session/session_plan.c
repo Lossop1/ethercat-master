@@ -15,6 +15,7 @@ fail_plan(emaster_session_plan_t *result, emaster_session_axis_plan_t *axes,
     }
     if (result != NULL)
     {
+        /* result 清零同时清掉 sensors/sensor_count：失败时调用方不会读传感器存储。 */
         memset(result, 0, sizeof(*result));
         result->status = status;
     }
@@ -174,7 +175,9 @@ find_motion_axis(const emaster_motion_profile_t *motion, const char *axis_id)
 emaster_session_plan_status_t
 emaster_session_plan_build(const emaster_deployment_config_t *deployment,
                            emaster_session_axis_plan_t *axis_storage,
-                           size_t axis_capacity, emaster_session_plan_t *result)
+                           size_t axis_capacity,
+                           emaster_session_sensor_plan_t *sensor_storage,
+                           size_t sensor_capacity, emaster_session_plan_t *result)
 {
     const emaster_topology_config_t *topology;
     uint32_t cycle_ns = 0U;
@@ -182,6 +185,7 @@ emaster_session_plan_build(const emaster_deployment_config_t *deployment,
     uint32_t dc_startup_cycles = 0U;
     bool dc_timing_initialized = false;
     size_t axis_index;
+    size_t sensor_index;
 
     if (result == NULL)
     {
@@ -227,6 +231,20 @@ emaster_session_plan_build(const emaster_deployment_config_t *deployment,
                          EMASTER_SESSION_PLAN_AXIS_STORAGE_TOO_SMALL);
     }
     memset(axis_storage, 0, topology->slave_count * sizeof(*axis_storage));
+
+    /*
+     * 传感器存储：没有传感器时允许调用方传 NULL（旧调用点不必知道传感器这回事）。
+     * 有传感器却放不下，必须响亮失败——截断会让环上多出一台谁都不认的从站。
+     */
+    if (topology->sensor_count > 0U)
+    {
+        if (sensor_storage == NULL || sensor_capacity < topology->sensor_count)
+        {
+            return fail_plan(result, NULL, 0U,
+                             EMASTER_SESSION_PLAN_AXIS_STORAGE_TOO_SMALL);
+        }
+        memset(sensor_storage, 0, topology->sensor_count * sizeof(*sensor_storage));
+    }
 
     for (axis_index = 0U; axis_index < topology->slave_count; ++axis_index)
     {
@@ -376,10 +394,46 @@ emaster_session_plan_build(const emaster_deployment_config_t *deployment,
         axis_storage[axis_index].motion_axis = motion_axis;
     }
 
+    /*
+     * 传感器计划：只解析"它是谁、用哪套固定映射、在环上哪个位置"。
+     * 传感器没有运行方案（没有模式可选），映射取设备档声明的 reference_pdo_set_id。
+     */
+    for (sensor_index = 0U; sensor_index < topology->sensor_count; ++sensor_index)
+    {
+        const emaster_topology_sensor_config_t *topology_sensor =
+            &topology->sensors[sensor_index];
+        const emaster_slave_profile_t *device;
+        const emaster_pdo_set_profile_t *pdo_set;
+
+        if (topology_sensor->profile_id == NULL)
+        {
+            return fail_plan(result, axis_storage, topology->slave_count,
+                             EMASTER_SESSION_PLAN_INVALID_TOPOLOGY);
+        }
+        device = emaster_slave_profile_by_id(topology_sensor->profile_id);
+        if (device == NULL)
+        {
+            return fail_plan(result, axis_storage, topology->slave_count,
+                             EMASTER_SESSION_PLAN_DEVICE_PROFILE_NOT_FOUND);
+        }
+        pdo_set = emaster_slave_pdo_set_by_id(device, device->reference_pdo_set_id);
+        if (pdo_set == NULL)
+        {
+            return fail_plan(result, axis_storage, topology->slave_count,
+                             EMASTER_SESSION_PLAN_PDO_SET_NOT_FOUND);
+        }
+        sensor_storage[sensor_index].topology_sensor = topology_sensor;
+        sensor_storage[sensor_index].device_profile = device;
+        sensor_storage[sensor_index].pdo_set = pdo_set;
+        sensor_storage[sensor_index].position = topology_sensor->position;
+    }
+
     result->status = EMASTER_SESSION_PLAN_READY;
     result->deployment = deployment;
     result->axes = axis_storage;
     result->axis_count = topology->slave_count;
+    result->sensors = sensor_storage;
+    result->sensor_count = topology->sensor_count;
     result->cycle_ns = cycle_ns;
     result->process_data_phase_ns = process_data_phase_ns;
     result->dc_startup_cycles = dc_startup_cycles;

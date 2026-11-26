@@ -696,6 +696,26 @@ typedef struct
 } emaster_control_session_axis_result_t;
 
 /*
+ * 一个传感器从站的本轮结果。
+ *
+ * 只保留"它有没有数据、数据在哪"：传感器没有状态机、没有目标，所以没有使能/
+ * 停机判据这类字段。通信健康（WKC）仍走全局计数——传感器掉线按轴故障处理，
+ * 这是已定的产品口径，不是遗漏。
+ */
+typedef struct
+{
+    uint16_t position;
+    uint32_t input_bytes;
+    size_t input_offset_bytes;
+    bool process_map_match;
+    bool identity_match;
+    bool dc_configured;
+    bool sync0_active;
+    uint32_t observed_cycle_ns;
+    uint16_t observed_assign_activate;
+} emaster_control_session_sensor_result_t;
+
+/*
  * 周期时序越界的分档计数与最长连续段。
  *
  * 为什么要有它。报告此前只有极值（tail_max_*）与最长连续段（且只覆盖 sync0 迟到），

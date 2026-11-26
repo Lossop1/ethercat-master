@@ -51,6 +51,18 @@ typedef struct
     const emaster_motion_axis_config_t *motion_axis;
 } emaster_session_axis_plan_t;
 
+/* 传感器条目：只读从站，计划里只留"它是谁、数据在哪一套映射里"。 */
+typedef struct
+{
+    const emaster_topology_sensor_config_t *topology_sensor;
+    const emaster_slave_profile_t *device_profile;
+    const emaster_pdo_set_profile_t *pdo_set;
+    uint16_t position;
+} emaster_session_sensor_plan_t;
+
+/* 传感器存储容量：与生成器的拓扑容量同量级，超限由构建返回错误，不截断。 */
+#define EMASTER_SESSION_PLAN_SENSOR_CAPACITY 16U
+
 /*
  * 一个主站周期只有一个周期时间。不同设备可以使用不同同步策略和 PDO 方案，但部署中启用的
  * 运行方案必须给出相同 cycle_ns；该约束由构建期校验和这里的运行时门共同保证。
@@ -61,6 +73,8 @@ typedef struct
     const emaster_deployment_config_t *deployment;
     emaster_session_axis_plan_t *axes;
     size_t axis_count;
+    emaster_session_sensor_plan_t *sensors;
+    size_t sensor_count;
     uint32_t cycle_ns;
     uint32_t process_data_phase_ns;
     uint32_t dc_startup_cycles;
@@ -85,7 +99,9 @@ typedef struct
 emaster_session_plan_status_t
 emaster_session_plan_build(const emaster_deployment_config_t *deployment,
                            emaster_session_axis_plan_t *axis_storage,
-                           size_t axis_capacity, emaster_session_plan_t *result);
+                           size_t axis_capacity,
+                           emaster_session_sensor_plan_t *sensor_storage,
+                           size_t sensor_capacity, emaster_session_plan_t *result);
 
 /*
  * 计划失败时把中止原因写到 stderr。

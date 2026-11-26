@@ -111,7 +111,11 @@ emaster_dc_prepare_status_t emaster_soem_dc_prepare(
         status = EMASTER_DC_PREPARE_NO_SLAVES;
         goto cleanup;
     }
-    if ((size_t)slave_count != plan->axis_count)
+    /*
+     * 环上可以比轴多：传感器不是轴，但占位置。这里只要求轴都在，不强求相等，
+     * 否则带传感器的拓扑会让这个诊断工具拒绝工作。
+     */
+    if ((size_t)slave_count < plan->axis_count)
     {
         status = EMASTER_DC_PREPARE_TOPOLOGY_MISMATCH;
         goto cleanup;
@@ -126,14 +130,14 @@ emaster_dc_prepare_status_t emaster_soem_dc_prepare(
     for (axis_index = 0U; axis_index < plan->axis_count; ++axis_index)
     {
         const emaster_session_axis_plan_t *axis = &plan->axes[axis_index];
-        const ec_slavet *slave = &context.slavelist[axis_index + 1U];
+        const ec_slavet *slave = &context.slavelist[axis->topology_slave->position];
         emaster_pdo_layout_t actual_layout;
         uint16_t sm2_value;
         uint16_t sm3_value;
         int8_t mode_value = 0;
         int8_t mode_display = 0;
 
-        axis_storage[axis_index].position = (uint16_t)(axis_index + 1U);
+        axis_storage[axis_index].position = axis->topology_slave->position;
         axis_storage[axis_index].identity_match =
             emaster_slave_identity_matches(axis->device_profile,
                                            &(emaster_slave_identity_t){slave->eep_man,

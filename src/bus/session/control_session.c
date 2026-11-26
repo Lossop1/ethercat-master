@@ -98,12 +98,14 @@ static emaster_control_session_status_t allocate_session(emaster_soem_session_t 
     }
     pthread_mutexattr_destroy(&attr);
 
+    session->sensors = calloc(session->plan->sensor_count > 0U ? session->plan->sensor_count : 1U,
+                             sizeof(*session->sensors));
     session->images = calloc(session->plan->axis_count, sizeof(*session->images));
     session->controllers = calloc(session->plan->axis_count, sizeof(*session->controllers));
     session->controller_outputs =
         calloc(session->plan->axis_count, sizeof(*session->controller_outputs));
     session->status_words = calloc(session->plan->axis_count, sizeof(*session->status_words));
-    if (session->images == NULL || session->controllers == NULL ||
+    if (session->sensors == NULL || session->images == NULL || session->controllers == NULL ||
         session->controller_outputs == NULL || session->status_words == NULL) {
         status = EMASTER_CONTROL_SESSION_OUT_OF_MEMORY;
         return status;
@@ -167,6 +169,7 @@ static void release_session(emaster_soem_session_t *session) {
     free(session->controller_outputs);
     free(session->controllers);
     free(session->io_map);
+    free(session->sensors);
     emaster_cia_process_image_destroy(session->images, session->plan->axis_count);
 }
 

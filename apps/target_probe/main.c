@@ -377,6 +377,8 @@ int main(int argc, char **argv)
     const char *config_directory = emaster_cli_config_dir(&argc, argv);
     const emaster_deployment_config_t *deployment;
     emaster_session_axis_plan_t *plan_axes;
+    emaster_session_sensor_plan_t *plan_sensors = NULL;
+    size_t sensor_capacity = 0U;
     emaster_session_plan_t plan;
     emaster_control_session_axis_result_t *results;
     emaster_control_session_report_t report;
@@ -472,21 +474,26 @@ int main(int argc, char **argv)
         fputs("拓扑轴数超出验证工具容量\n", stderr);
         return 1;
     }
+    sensor_capacity = deployment->topology->sensor_count;
     plan_axes = calloc(axis_capacity, sizeof(*plan_axes));
+    plan_sensors = calloc(sensor_capacity > 0U ? sensor_capacity : 1U, sizeof(*plan_sensors));
     results = calloc(axis_capacity, sizeof(*results));
-    if (plan_axes == NULL || results == NULL)
+    if (plan_axes == NULL || plan_sensors == NULL || results == NULL)
     {
         free(plan_axes);
+        free(plan_sensors);
         free(results);
         fputs(emaster_text(EMASTER_TEXT_PROBE_OUT_OF_MEMORY), stderr);
         return 1;
     }
-    plan_status = emaster_session_plan_build(deployment, plan_axes, axis_capacity, &plan);
+    plan_status = emaster_session_plan_build(deployment, plan_axes, axis_capacity,
+                                               plan_sensors, sensor_capacity, &plan);
     if (plan_status != EMASTER_SESSION_PLAN_READY)
     {
         emaster_session_plan_report_failure(
             plan_status, &plan, emaster_text(EMASTER_TEXT_CONTROL_SESSION_PLAN_FAILED));
         free(plan_axes);
+        free(plan_sensors);
         free(results);
         return 1;
     }

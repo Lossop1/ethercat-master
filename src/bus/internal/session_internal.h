@@ -56,6 +56,11 @@
 typedef struct {
     const emaster_session_plan_t *plan;
     emaster_control_session_axis_result_t *axes;
+    /*
+     * 传感器与轴并存：传感器只读、不使能、不下发目标，所以单独一份结果，
+     * 不塞进 axes。它与轴共用 WKC 与 DC 域——掉线按轴故障处理（已定口径）。
+     */
+    emaster_control_session_sensor_result_t *sensors;
     emaster_control_session_report_t *report;
     ecx_contextt context;
     pthread_mutex_t error_ring_mutex;
