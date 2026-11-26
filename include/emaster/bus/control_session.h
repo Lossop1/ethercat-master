@@ -1484,6 +1484,13 @@ typedef struct
     uint32_t comm_gap_last_frames;
     uint16_t comm_gap_recovered_al_state;
     bool comm_gap_recovered_al_valid;
+    /*
+     * 本轮运行记录文件。由独立记录器在启动时把路径写进
+     * /tmp/emaster-<部署>-recording.path，主站发布报告时读一次。
+     * 空串表示"没有记录器在跑"——报告照常发布，但事后没有逐帧数据可回放。
+     */
+    char recording_path[256];
+    bool recording_present;
     /* 首次截止超时对应的周期号（0 = 未出现）。 */
     uint64_t first_deadline_missed_exchange;
     /*

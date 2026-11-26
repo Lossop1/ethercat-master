@@ -94,6 +94,21 @@ def recv_line(sock):
         data.extend(ch)
 
 
+def marker_path(deployment):
+    return f"/tmp/emaster-{deployment}-recording.path"
+
+
+def write_marker(deployment, path):
+    """把"正在写的记录文件"告诉主站：主站发布报告时读它一次。
+
+    原子替换：主站随时可能读，不能让它读到半截路径。
+    """
+    temporary = marker_path(deployment) + ".tmp"
+    with open(temporary, "w", encoding="utf-8") as handle:
+        handle.write(path + "\n")
+    os.replace(temporary, marker_path(deployment))
+
+
 def run(deployment, obs_socket, out_dir, flush_seconds):
     cmd_socket = default_cmd_socket(deployment)
     os.makedirs(out_dir, exist_ok=True)
@@ -118,6 +133,7 @@ def run(deployment, obs_socket, out_dir, flush_seconds):
     last_flush = time.monotonic()
     out = open(path, "wb")
     out.write(b"\0" * FILE_HEADER.size)
+    write_marker(deployment, os.path.abspath(path))
 
     try:
         while True:
@@ -167,6 +183,8 @@ def run(deployment, obs_socket, out_dir, flush_seconds):
         marked = path + ".incomplete"
         os.replace(path, marked)
         path = marked
+    # 收尾后把最终文件名再写一次：不完整的那份会被改名，报告要指向真实存在的文件。
+    write_marker(deployment, os.path.abspath(path))
     print(f"记录完成：{path}（{frame_count} 帧，轴数 {axis_count}，"
           f"{'正常收尾' if clean else '不完整'}）")
 

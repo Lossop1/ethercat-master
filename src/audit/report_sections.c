@@ -1608,7 +1608,7 @@ bool emaster_run_report_write(FILE *stream,
      * JavaScript 里丢精度；没加载过配置时为 null，不拿 0 冒充。不升版的话，旧读者
      * 会把"没有这一列"读成"配置没变"。
      */
-    REQUIRE_WRITE(fputs("{\"schema_version\":26,\"binary_version\":", stream) != EOF);
+    REQUIRE_WRITE(fputs("{\"schema_version\":27,\"binary_version\":", stream) != EOF);
     /*
      * 26：新增通信缺口坐标与恢复后 AL 状态。缺口期间没有从站数据，能回答"驱动器\n     * 在这段缺口里是否掉出 OP"的只有恢复后那次读；不记它，报告只能证明主站丢过帧。\n     *\n     * 25：报告新增 binary_version。配置指纹能回答"哪份配置"，回答不了"哪版二进制"；
      * 复现一个问题时这两样都要。版本号来自构建时的 PROJECT_VERSION，没打标签时是
@@ -1617,6 +1617,16 @@ bool emaster_run_report_write(FILE *stream,
     REQUIRE_WRITE(emaster_json_string(stream, EMASTER_VERSION));
     REQUIRE_WRITE(fputs(",\"generated_at_utc\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, generated_at_utc));
+    /* 本轮运行记录文件；没有记录器时为 null，不拿空串冒充文件名。 */
+    REQUIRE_WRITE(fputs(",\"recording_path\":", stream) != EOF);
+    if (report->recording_present)
+    {
+        REQUIRE_WRITE(emaster_json_string(stream, report->recording_path));
+    }
+    else
+    {
+        REQUIRE_WRITE(fputs("null", stream) != EOF);
+    }
     REQUIRE_WRITE(fputs(",\"deployment\":{\"id\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, plan->deployment->deployment_id));
     REQUIRE_WRITE(fputs(",\"hostname\":", stream) != EOF);

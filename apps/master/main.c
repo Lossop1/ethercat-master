@@ -865,6 +865,37 @@ int main(int argc, char **argv) {
                        deployment->run_report_path);
     }
     (void)snprintf(report.report_path, sizeof(report.report_path), "%s", resolved_report_path);
+    /*
+     * 把本轮运行记录写进报告。记录器是独立进程，它启动时把文件名写进
+     * /tmp/emaster-<部署>-recording.path；主站发布报告时读一次。
+     *
+     * 这个交汇点存在的理由：报告与会话一一对应，记录文件与会话一一对应，但两个
+     * 进程各自命名、互相不知道对方。靠时间戳对是脆的（同一秒可能有两轮、时钟也会
+     * 跳），靠标记文件是确定的。读不到标记不算错误——没有记录器时报告照常发布，
+     * 只是事后没有逐帧数据。
+     */
+    {
+        char marker_path[256];
+
+        if (emaster_recording_marker_path(deployment->deployment_id, marker_path,
+                                          sizeof(marker_path))) {
+            FILE *marker = fopen(marker_path, "r");
+
+            if (marker != NULL) {
+                if (fgets(report.recording_path, sizeof(report.recording_path), marker) != NULL) {
+                    size_t length = strlen(report.recording_path);
+
+                    while (length > 0U &&
+                           (report.recording_path[length - 1U] == '\n' ||
+                            report.recording_path[length - 1U] == '\r')) {
+                        report.recording_path[--length] = '\0';
+                    }
+                    report.recording_present = report.recording_path[0] != '\0';
+                }
+                (void)fclose(marker);
+            }
+        }
+    }
     report_published = emaster_run_report_publish(&plan, &report, resolved_report_path,
                                                   deployment->report_archive_keep);
     emaster_master_console_result(&plan, &report, report_published);

@@ -24,6 +24,34 @@
  * 这里只要求放得下路径字符串本身。 */
 #define EMASTER_SOCKET_PATH_CAPACITY 256U
 
+/*
+ * 由部署 ID 构造"当前记录文件"标记路径。
+ *
+ * 运行记录器是独立进程，它启动时把正在写的文件名写进这个标记；主站发布报告时读一次，
+ * 把文件名写进报告。这样"这份报告对应哪份记录"不需要靠时间戳猜——两个进程各自写的
+ * 东西，只有这一个交汇点。
+ *
+ * 用 /tmp 的理由与套接字一致：它描述的是"此刻这台机器上正在发生什么"，不是持久配置。
+ */
+static inline bool emaster_recording_marker_path(const char *deployment_id,
+                                                 char *buffer,
+                                                 size_t capacity)
+{
+    int written;
+
+    if (buffer == NULL || capacity == 0U)
+    {
+        return false;
+    }
+    buffer[0] = '\0';
+    if (deployment_id == NULL || deployment_id[0] == '\0')
+    {
+        return false;
+    }
+    written = snprintf(buffer, capacity, "/tmp/emaster-%s-recording.path", deployment_id);
+    return written > 0 && (size_t)written < capacity;
+}
+
 /* 未显式指定部署时读这个环境变量。台架脚本已经在用部署 ID 做变量名，
  * 环境变量是同一件事在命令行上的延续。 */
 #define EMASTER_DEPLOYMENT_ENV "EMASTER_DEPLOYMENT"
