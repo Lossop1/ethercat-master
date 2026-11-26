@@ -567,12 +567,73 @@ def validate_topology(
         )
     if entries_valid:
         check.require(len(positions) == len(set(positions)), f"拓扑 {topology_id} 的从站位置必须唯一")
-        # 这里的 1 是 SOEM/探测报告采用的总线位置起点；终点始终由实际列表长度决定。
-        check.require(
-            positions == list(range(1, len(slaves) + 1)),
-            f"拓扑 {topology_id} 的从站位置必须从 1 连续排列到实际长度",
-        )
         check.require(len(axis_ids) == len(set(axis_ids)), f"拓扑 {topology_id} 的轴 ID 必须唯一")
+
+    # 传感器段可缺省。校验口径必须与模型层一致：**轴与传感器合起来**从 1 连续，
+    # 而不是"轴单独连续"——IMU 接在环首（位置 1）是最常见的接法，按轴单独连续
+    # 会把这种合法布局挡在生成阶段。
+    sensors_value = topology.get("sensors")
+    sensor_positions: list[int] = []
+    sensor_ids: list[str] = []
+    if sensors_value is not None:
+        if not isinstance(sensors_value, list):
+            check.errors.append(f"拓扑 {topology_id} 的 sensors 必须是数组")
+        else:
+            sensors_valid = True
+            for sensor_index, sensor in enumerate(sensors_value, start=1):
+                if not isinstance(sensor, dict):
+                    check.errors.append(
+                        f"拓扑 {topology_id} 的第 {sensor_index} 个传感器必须是对象"
+                    )
+                    sensors_valid = False
+                    continue
+                position = sensor.get("position")
+                position_valid = (
+                    isinstance(position, int)
+                    and not isinstance(position, bool)
+                    and position > 0
+                )
+                sensor_id = sensor.get("sensor_id")
+                profile_id = sensor.get("profile_id")
+                check.require(
+                    position_valid, f"拓扑 {topology_id} 的传感器位置必须是正整数"
+                )
+                check.require(
+                    non_empty_string(sensor_id), f"拓扑 {topology_id} 的传感器 ID 不能为空"
+                )
+                check.require(
+                    non_empty_string(profile_id),
+                    f"拓扑 {topology_id} 的传感器 profile_id 不能为空",
+                )
+                check.require(
+                    not non_empty_string(profile_id) or profile_id in profiles,
+                    f"拓扑 {topology_id} 的传感器位置 {position} 使用未知设备配置：{profile_id}",
+                )
+                sensors_valid = sensors_valid and position_valid
+                sensors_valid = sensors_valid and non_empty_string(sensor_id)
+                sensors_valid = sensors_valid and non_empty_string(profile_id)
+                if position_valid:
+                    sensor_positions.append(position)
+                if non_empty_string(sensor_id):
+                    sensor_ids.append(sensor_id)
+            if sensors_valid:
+                check.require(
+                    len(sensor_positions) == len(set(sensor_positions)),
+                    f"拓扑 {topology_id} 的传感器位置必须唯一",
+                )
+                check.require(
+                    len(sensor_ids) == len(set(sensor_ids)),
+                    f"拓扑 {topology_id} 的传感器 ID 必须唯一",
+                )
+                check.require(
+                    not (set(sensor_positions) & set(positions)),
+                    f"拓扑 {topology_id} 的传感器位置不能与轴位置重叠",
+                )
+                combined = positions + sensor_positions
+                check.require(
+                    sorted(combined) == list(range(1, len(combined) + 1)),
+                    f"拓扑 {topology_id} 的轴与传感器位置必须从 1 连续排列到实际长度",
+                )
 
 
 def validate_topologies(

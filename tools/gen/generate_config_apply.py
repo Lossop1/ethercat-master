@@ -43,6 +43,13 @@ def flat_rows(topologies: list[dict[str, Any]]) -> list[tuple[str, str]]:
             rows.append((f"{slot}.serial_number", str(serial_number)))
         # 传感器段：没有传感器时不写这一族键，旧配置的扁平文件保持原样。
         sensors = topology.get("sensors") or []
+        if len(sensors) > SENSORS_CAPACITY:
+            # 生成期就拒绝：容量只在加载期检查的话，配置会 build 成功、启动才失败，
+            # 而那时现场已经停机了。
+            raise ValueError(
+                f"拓扑 {topology['id']} 的传感器数 {len(sensors)} "
+                f"超过编译期容量 {SENSORS_CAPACITY}"
+            )
         if sensors:
             rows.append((f"{base}.sensors.count", str(len(sensors))))
             for index, (position, sensor_id, profile_id, serial_number) in enumerate(sensors):
@@ -217,7 +224,7 @@ def render(topologies: list[dict[str, Any]]) -> str:
         "    {",
         "        return false;",
         "    }",
-        "    out->sensors = sensors[ordinal];",
+        "    out->sensors = NULL;",
         "    out->sensor_count = 0U;",
         "    if (emaster_config_reader_raw(reader, nested) != NULL)",
         "    {",
@@ -278,6 +285,7 @@ def render(topologies: list[dict[str, Any]]) -> str:
         "            sensor->serial_number = serial_number;",
         "        }",
         "        out->sensor_count = sensor_count;",
+        "        out->sensors = sensors[ordinal];",
         "    }",
         "    return true;",
         "}",
