@@ -182,7 +182,7 @@ sudo bash -c 'ulimit -r unlimited; exec \
 
 `--deployment` 接收部署 JSON 里的 `deployment_id`，不是文件名。也可以直接给 `--config-dir config-runtime`，它是默认值。
 
-观测通道随会话启动，不需要环境变量。
+观测通道默认**不启动**：要设 `EMASTER_OBSERVATION=1` 才建观测环与 `obs` 套接字。第 7 步生成器打印的启动命令已经带上这个变量。
 
 **确认主站起来了。** 不要只看进程在。
 
@@ -259,12 +259,13 @@ sudo timeout 3 nc -U /tmp/emaster-<部署ID>.sock <<< topology
 
 ### 观测与界面
 
-观测口是独立的只读 unix 套接字 `/tmp/emaster-<部署ID>-obs.sock`，随会话启动。
+观测口是独立的只读 unix 套接字 `/tmp/emaster-<部署ID>-obs.sock`，**要设 `EMASTER_OBSERVATION=1` 才建**。
 
-**主站认的环境变量只有这 8 个。**
+**主站认的环境变量只有这 9 个。**
 
 | 变量 | 作用 |
 | --- | --- |
+| `EMASTER_OBSERVATION` | 建不建观测口。默认关 |
 | `EMASTER_SETPOINT` | 建不建设点口。默认关 |
 | `EMASTER_OBSERVER_VERBOSE` | 观测线程每约 1 秒打一条全部 12 项读数 |
 | `EMASTER_FRAME_TIMEOUT_US` | 覆盖帧超时。默认周期/4 = 250 µs |
@@ -368,7 +369,7 @@ sudo bash -c 'ulimit -r unlimited; exec \
 | `status` | 查询主站及逐轴状态。主站 `state=4` 和 AL SAFE-OP 的数值 4 属于不同枚举 |
 | `topology` | 查询实际轴集合、位置换算和轴顺序。发送目标前先查询 |
 | `dc` | 查询同步信息 |
-| `set_external_target <p1> <p2> ...` | 按拓扑顺序提交**全轴**绝对原始位置计数。不是角度，不接受部分轴集合 |
+| `set_external_target <p1> <p2> ...` | 按拓扑顺序提交**全轴**目标，每个数是原始计数。**每个数的含义由该轴运行方案声明的量决定**：`position` 写 `0x607A`、`velocity` 写 `0x60FF`、`torque` 写 `0x6071`。不是角度，不接受部分轴集合 |
 | `switch <motion_profile_id>` | 切换运动方案。它不等于切换 CSP/CSV/CST 控制模式 |
 | `stop` | 逐轴置 Halt（控制字 bit8）。会话不退出，`halt 0` 恢复跟随。**这不是断电，也不保证轴停下**：驱动器若不认 Halt，轴会继续走。见“主站边界” |
 | `halt <0\|1>` | 逐轴清 / 置 Halt。与 `stop` 同一机制 |
@@ -393,8 +394,8 @@ sudo bash -c 'ulimit -r unlimited; exec \
 它和 `set_external_target` 写的是同一个目标汇点：覆盖式最新值。位置是原始计数，与观测通道同口径。
 
 - 客户端连上就发，主站连上就收，**没有就绪握手**。挡住"连上之前发了一个离谱的值"的是目标判据，它从第一拍起就生效。先等 `status` 报 `state=4` 再起发送端。
-- **只有 `mode` 与 `q` 进输出路径。** 其余四个量（`dq`、`tau`、`kp`、`kd`）会解码、校验、计数，但今天不用。
-- 记录格式与四种拒收原因见[接口协议](docs/protocol/command-protocol-v1.md)。拒收是局部的：只丢这一条，会话继续，`status` 的 `rejected=` 加一。
+- **五个量都可能进输出路径，由映射决定。** `q` 按该轴运行方案声明的量写入（`position` 写 `0x607A`，`velocity` 写 `0x60FF`，`torque` 写 `0x6071`）；`dq`、`tau`、`kp`、`kd` 在该轴的过程映像里有对应字段时逐拍写入，没有字段时忽略。`kp`/`kd` 为 0 表示"本拍不给"，不会把 0 写进驱动器。
+- 记录格式与四种拒收原因见[接口协议](docs/protocol/command-protocol-v1.md)。拒收是局部的：只丢这一条，会话继续；设点口的拒收计数进报告的 `setpoint_records_rejected`，不进 `status` 的 `rejected=`（那个只数目标偏移拒收）。
 - 发送端参考实现是 `tools/setpoint_send.py`，它的 `--dry-run` 不连主站，只打印会发出去的记录。**这条通道同样没有认证。** `tools/socket_bridge.py` 不转发设点口。
 
 **两层状态不能混。**
@@ -459,7 +460,7 @@ sudo bash -c 'ulimit -r unlimited; exec \
 | 任一从站身份（vendor/product/revision）不符 | 拒绝启动 |
 | 拓扑登记了序列号，但读不到或不相等 | 拒绝启动并点名到轴 |
 | 运行方案的模式不在设备声明集合内 | 拒绝启动 |
-| 设备实际 PDO 映射与设备档不一致 | 拒绝启动 |
+| 设备实际 PDO 映射与设备档不一致，且凑不出运行方案所需的字段 | 拒绝启动。差异能对上所需字段时**采用设备实际映射**继续，并把逐条差异记进报告 |
 | 换算不可用（`608F`/`6091` 读不到且配置没声明） | 该轴不参与运动 |
 | 运动方案未批准 | 拒绝启动 |
 
@@ -473,10 +474,10 @@ sudo bash -c 'ulimit -r unlimited; exec \
 | --- | ---: | ---: | ---: |
 | WKC 不符（连续 / 窗口内累计） | 5 / 50 | 3 / 20 | 10 / 100 |
 | 整帧缺失（连续 / 窗口内累计） | 5 / 50 | 3 / 20 | 10 / 100 |
-| 截止期错失（连续） | 10 | 5 | 20 |
+| 截止期错失（连续） | 10 | 关（首次即停） | 关（首次即停） |
 | DC 迟到 | 关 | 关 | 关 |
 
-`AL` 降级自动恢复与 `CiA402` 故障自动复位默认都关。
+`deadline_recovery.enabled=false` 时不做恢复：**首次截止期错失就锁存停机**，表里的 5/20 不生效。`AL` 降级自动恢复与 `CiA402` 故障自动复位是保留键，代码未实现，开关不产生行为。
 
 ### 目标被拒
 
