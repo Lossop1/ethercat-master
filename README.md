@@ -274,6 +274,8 @@ sudo timeout 3 nc -U /tmp/emaster-<部署ID>.sock <<< topology
 | `EMASTER_SHUTDOWN_LEGACY_PROLOGUE` | 选择阻塞式停机序言 |
 | `EMASTER_CMD_SERVER_VERBOSE` | 命令服务器详细日志 |
 | `EMASTER_NO_FIRST_MISMATCH_AL_READ` | 首次不符时不读 AL |
+| `EMASTER_RECORDER` | 设了就用它拉起运行记录器（值是一条命令前缀），默认不拉起 |
+| `EMASTER_FAULT_DROP_AT` | **仅测试**：把指定交换号伪装成整帧未回，用于验证缺口恢复路径 |
 
 设了 `EMASTER_OBSERVER_VERBOSE=1` 时，观测线程每约 1 秒在 stderr 打一条：
 
