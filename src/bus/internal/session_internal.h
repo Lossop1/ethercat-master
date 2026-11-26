@@ -349,6 +349,8 @@ bool emaster_soem_session_try_deadline_recovery(emaster_soem_session_t *session)
  * 停机序言的快路径与周期内首次不符的 AL 读取都用它做对照实验的开关，
  * 因此放在这里共用一份，不各自复制。 */
 bool emaster_soem_env_flag_enabled(const char *name);
+/* 默认打开的开关用它：变量没设算开，只有显式写成 0/off/false/no 才算关。 */
+bool emaster_soem_env_flag_disabled(const char *name);
 emaster_control_session_status_t emaster_soem_session_position_target_step(
     emaster_soem_session_t *session,
     bool *updated);

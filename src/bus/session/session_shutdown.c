@@ -66,6 +66,25 @@ bool emaster_soem_env_flag_enabled(const char *name)
 }
 
 /*
+ * 默认打开的开关用这一条：变量没设算开，只有显式写成否才算关。
+ *
+ * 与上面那条不是对称的两种写法，而是两种默认值。观测通道由"默认关"改成"默认开"
+ * 之后，运维要能用一个环境变量把它关掉，又不能因为变量没设就当成关。
+ */
+bool emaster_soem_env_flag_disabled(const char *name)
+{
+    const char *value = getenv(name);
+
+    if (value == NULL)
+    {
+        return false;
+    }
+    return strcmp(value, "0") == 0 || strcmp(value, "off") == 0 || strcmp(value, "OFF") == 0 ||
+           strcmp(value, "false") == 0 || strcmp(value, "FALSE") == 0 ||
+           strcmp(value, "no") == 0 || strcmp(value, "NO") == 0;
+}
+
+/*
  * 停机路径上的 AL 快照。停机结束后读到的 AL 状态（SAFE-OP + 0x1A）只能说明
  * 退出时驱动器不在 OP，无法区分三种来源：周期运行中掉出、停机序言阻塞期间掉出、
  * 或者被安全停机帧打掉。在两个时刻各读一次，把时间坐标补上。

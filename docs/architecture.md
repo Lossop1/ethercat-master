@@ -187,7 +187,7 @@ CSP 的最小产品入口必须把**位置目标输入**和**周期 PDO 发送**
 
 ## 9 观测通道
 
-**独立的只读 unix 套接字**（`/tmp/emaster-<部署>-obs.sock`）。**要 `EMASTER_OBSERVATION=1` 才存在。**
+**独立的只读 unix 套接字**（`/tmp/emaster-<部署>-obs.sock`）。**默认存在**，设 `EMASTER_OBSERVATION=0` 才关闭。
 
 - 观测线程做**邮箱 SDO 往返**。它读设备配置里 `slow_telemetry` 列的对象：电流 `6078h`、母线电压 `6079h`、温度 `200Bh:01h`／`200Bh:02h`、转速、读回目标、限幅等。
 - 慢速 SDO 读取由观测线程发起。周期线程只拷贝快照。同时交换路径仍会调用 SOEM 邮箱处理器。

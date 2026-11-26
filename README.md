@@ -182,7 +182,7 @@ sudo bash -c 'ulimit -r unlimited; exec \
 
 `--deployment` 接收部署 JSON 里的 `deployment_id`，不是文件名。也可以直接给 `--config-dir config-runtime`，它是默认值。
 
-观测通道默认**不启动**：要设 `EMASTER_OBSERVATION=1` 才建观测环与 `obs` 套接字。第 7 步生成器打印的启动命令已经带上这个变量。
+观测通道**默认启动**，随会话建观测环与 `obs` 套接字。要关掉就设 `EMASTER_OBSERVATION=0`。
 
 **确认主站起来了。** 不要只看进程在。
 
@@ -259,13 +259,13 @@ sudo timeout 3 nc -U /tmp/emaster-<部署ID>.sock <<< topology
 
 ### 观测与界面
 
-观测口是独立的只读 unix 套接字 `/tmp/emaster-<部署ID>-obs.sock`，**要设 `EMASTER_OBSERVATION=1` 才建**。
+观测口是独立的只读 unix 套接字 `/tmp/emaster-<部署ID>-obs.sock`，**默认建**；设 `EMASTER_OBSERVATION=0` 关闭。
 
 **主站认的环境变量只有这 9 个。**
 
 | 变量 | 作用 |
 | --- | --- |
-| `EMASTER_OBSERVATION` | 建不建观测口。默认关 |
+| `EMASTER_OBSERVATION` | 观测口开关。默认开，写成 `0`/`off`/`no` 关闭 |
 | `EMASTER_SETPOINT` | 建不建设点口。默认关 |
 | `EMASTER_OBSERVER_VERBOSE` | 观测线程每约 1 秒打一条全部 12 项读数 |
 | `EMASTER_FRAME_TIMEOUT_US` | 覆盖帧超时。默认周期/4 = 250 µs |

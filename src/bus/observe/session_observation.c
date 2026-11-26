@@ -163,10 +163,10 @@ bool emaster_soem_session_observation_open(emaster_soem_session_t *session)
         return session != NULL;
     }
     /*
-     * 开关默认关。第一轮迭代要能在同一条代码路径上跑"有关观测"和"无关观测"两条臂，
-     * 而关掉的那条臂必须与加装之前逐字一致——所以关的时候连缓冲都不分配。
+     * 默认开：观测通道是产品的一部分，不是实验开关。要关就显式写
+     * EMASTER_OBSERVATION=0——主站据此连缓冲都不分配，关掉的那条路径与加装之前一致。
      */
-    if (!emaster_soem_env_flag_enabled("EMASTER_OBSERVATION"))
+    if (emaster_soem_env_flag_disabled("EMASTER_OBSERVATION"))
     {
         return false;
     }
