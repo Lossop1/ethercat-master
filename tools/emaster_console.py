@@ -942,7 +942,7 @@ class MasterProcess:
 
     @property
     def binary(self):
-        return os.path.join(self.repo_root, "build", "tools", "master", "emaster-master")
+        return os.path.join(self.repo_root, "build", "apps", "master", "emaster-master")
 
     def socket_exists(self):
         return os.path.exists(self.sock_path)
