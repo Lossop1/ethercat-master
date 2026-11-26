@@ -195,11 +195,64 @@ def topology_values(documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 (position, axis_id, profile_id, serial_number if serial_present else 0)
             )
 
-        # 总线位置从 1 开始，但拓扑规模完全取自配置列表，不绑定具体轴数。
-        if positions != set(range(1, len(entries) + 1)):
-            raise ValueError(f"拓扑 {topology_id} 的位置必须从 1 连续排列")
         entries.sort(key=lambda item: item[0])
-        values.append({"id": topology_id, "status": status, "slaves": entries})
+
+        # 传感器段可缺省：旧配置没有它时为空，轴路径行为不变。
+        sensors = document.get("sensors")
+        sensor_entries: list[tuple[int, str, str, int]] = []
+        if sensors is not None:
+            if not isinstance(sensors, list):
+                raise ValueError(f"拓扑 {topology_id} 的 sensors 必须是数组")
+            sensor_ids: set[str] = set()
+            for sensor in sensors:
+                if not isinstance(sensor, dict):
+                    raise ValueError(f"拓扑 {topology_id} 的传感器条目必须是对象")
+                position = sensor.get("position")
+                if (
+                    not isinstance(position, int)
+                    or isinstance(position, bool)
+                    or position <= 0
+                ):
+                    raise ValueError(f"拓扑 {topology_id} 的传感器位置必须是正整数")
+                if position in positions:
+                    raise ValueError(
+                        f"拓扑 {topology_id} 的传感器位置 {position} 与轴冲突；"
+                        "同一个环上位置不能既是轴又是传感器"
+                    )
+                sensor_id = required_string(
+                    sensor, "sensor_id", f"拓扑 {topology_id} 的传感器"
+                )
+                profile_id = required_string(
+                    sensor, "profile_id", f"拓扑 {topology_id} 的传感器"
+                )
+                if sensor_id in sensor_ids:
+                    raise ValueError(f"拓扑 {topology_id} 的传感器 ID 重复：{sensor_id}")
+                sensor_ids.add(sensor_id)
+                serial_present, serial_number = optional_positive_integer(
+                    sensor.get("serial_number"),
+                    f"拓扑 {topology_id} 的传感器 {sensor_id} 的 serial_number",
+                    0xFFFFFFFF,
+                )
+                sensor_entries.append(
+                    (position, sensor_id, profile_id, serial_number if serial_present else 0)
+                )
+            sensor_entries.sort(key=lambda item: item[0])
+
+        # 总线位置从 1 开始，轴与传感器合起来必须连续：中间留空意味着环上有台从站
+        # 谁都不认，启动时会被当成"未配置从站"拒绝，不如在生成期就说清楚。
+        used = positions | {item[0] for item in sensor_entries}
+        if used != set(range(1, len(entries) + len(sensor_entries) + 1)):
+            raise ValueError(
+                f"拓扑 {topology_id} 的轴与传感器位置必须从 1 连续排列、互不重叠"
+            )
+        values.append(
+            {
+                "id": topology_id,
+                "status": status,
+                "slaves": entries,
+                "sensors": sensor_entries,
+            }
+        )
     return sorted(values, key=lambda item: item["id"])
 
 

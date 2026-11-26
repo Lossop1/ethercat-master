@@ -41,11 +41,24 @@ def flat_rows(topologies: list[dict[str, Any]]) -> list[tuple[str, str]]:
             rows.append((f"{slot}.profile_id", profile_id))
             # 0 是"这份拓扑没有登记序列号"，不是序列号 0。运行期据此退回旧做法。
             rows.append((f"{slot}.serial_number", str(serial_number)))
+        # 传感器段：没有传感器时不写这一族键，旧配置的扁平文件保持原样。
+        sensors = topology.get("sensors") or []
+        if sensors:
+            rows.append((f"{base}.sensors.count", str(len(sensors))))
+            for index, (position, sensor_id, profile_id, serial_number) in enumerate(sensors):
+                slot = f"{base}.sensors.{index}"
+                rows.append((f"{slot}.position", str(position)))
+                rows.append((f"{slot}.sensor_id", sensor_id))
+                rows.append((f"{slot}.profile_id", profile_id))
+                rows.append((f"{slot}.serial_number", str(serial_number)))
     return rows
 
 
 TOPOLOGY_CAPACITY = 32
 SLAVES_CAPACITY = 64
+# 传感器容量与轴分开：环上传感器一般只有一两台，但容量写死更省事，
+# 超限同样响亮失败，不静默截断。
+SENSORS_CAPACITY = 16
 KEY_CAPACITY = 192
 
 
@@ -67,11 +80,14 @@ def render(topologies: list[dict[str, Any]]) -> str:
         "",
         f"#define EMASTER_TOPOLOGY_CAPACITY {TOPOLOGY_CAPACITY}U",
         f"#define EMASTER_TOPOLOGY_SLAVES_CAPACITY {SLAVES_CAPACITY}U",
+        f"#define EMASTER_TOPOLOGY_SENSORS_CAPACITY {SENSORS_CAPACITY}U",
         f"#define EMASTER_KEY_CAPACITY {KEY_CAPACITY}U",
         "",
         "static emaster_topology_config_t topologies[EMASTER_TOPOLOGY_CAPACITY];",
         "static emaster_topology_slave_config_t",
         "    slaves[EMASTER_TOPOLOGY_CAPACITY][EMASTER_TOPOLOGY_SLAVES_CAPACITY];",
+        "static emaster_topology_sensor_config_t",
+        "    sensors[EMASTER_TOPOLOGY_CAPACITY][EMASTER_TOPOLOGY_SENSORS_CAPACITY];",
         "static size_t topology_count = 0U;",
         "",
         "/* 键名逐级拼接；每一级都判截断 —— 截断当失败。否则会拿截短的前缀去查，",
@@ -109,6 +125,7 @@ def render(topologies: list[dict[str, Any]]) -> str:
         "    char nested[EMASTER_KEY_CAPACITY];",
         "    size_t index;",
         "    size_t count;",
+        "    size_t sensor_count = 0U;",
         "    uint32_t position = 0U;",
         "    uint32_t serial_number = 0U;",
         "",
@@ -189,6 +206,79 @@ def render(topologies: list[dict[str, Any]]) -> str:
         "    }",
         "    out->slaves = slaves[ordinal];",
         "    out->slave_count = count;",
+        "    /*",
+        "     * 传感器段可缺省：旧配置没有这一族键时按 0 台处理，行为与从前一致。",
+        "     * 用 raw 判存在而不是直接 size —— size 在缺键时返回 false，会把所有旧",
+        "     * 配置判成加载失败。",
+        "     */",
+        "    memcpy(nested, key, sizeof(nested));",
+        '    if (!key_push(nested, sizeof(nested), "sensors") ||',
+        '        !key_push(nested, sizeof(nested), "count"))',
+        "    {",
+        "        return false;",
+        "    }",
+        "    out->sensors = sensors[ordinal];",
+        "    out->sensor_count = 0U;",
+        "    if (emaster_config_reader_raw(reader, nested) != NULL)",
+        "    {",
+        "        if (!emaster_config_reader_size(reader, nested, &sensor_count))",
+        "        {",
+        "            return false;",
+        "        }",
+        "        if (sensor_count > (size_t)EMASTER_TOPOLOGY_SENSORS_CAPACITY)",
+        "        {",
+        "            fprintf(stderr,",
+        '                    "拓扑 %zu 的传感器数 %zu 超过编译期容量 %u\\n",',
+        "                    ordinal, sensor_count, (unsigned)EMASTER_TOPOLOGY_SENSORS_CAPACITY);",
+        '            emaster_config_reader_note_failure("条目数超过编译期容量");',
+        "            return false;",
+        "        }",
+        "        for (index = 0U; index < sensor_count; ++index)",
+        "        {",
+        "            emaster_topology_sensor_config_t *sensor = &sensors[ordinal][index];",
+        "",
+        "            memcpy(nested, key, sizeof(nested));",
+        '            if (!key_push(nested, sizeof(nested), "sensors") ||',
+        "                !key_push_index(nested, sizeof(nested), index) ||",
+        '                !key_push(nested, sizeof(nested), "position") ||',
+        "                !emaster_config_reader_u32(reader, nested, &position))",
+        "            {",
+        "                return false;",
+        "            }",
+        "            if (position > UINT16_MAX)",
+        "            {",
+        '                emaster_config_reader_note_failure("超出 uint16 范围");',
+        "                return false;",
+        "            }",
+        "            sensor->position = (uint16_t)position;",
+        "            memcpy(nested, key, sizeof(nested));",
+        '            if (!key_push(nested, sizeof(nested), "sensors") ||',
+        "                !key_push_index(nested, sizeof(nested), index) ||",
+        '                !key_push(nested, sizeof(nested), "sensor_id") ||',
+        "                !emaster_config_reader_string(reader, nested, &sensor->sensor_id))",
+        "            {",
+        "                return false;",
+        "            }",
+        "            memcpy(nested, key, sizeof(nested));",
+        '            if (!key_push(nested, sizeof(nested), "sensors") ||',
+        "                !key_push_index(nested, sizeof(nested), index) ||",
+        '                !key_push(nested, sizeof(nested), "profile_id") ||',
+        "                !emaster_config_reader_string(reader, nested, &sensor->profile_id))",
+        "            {",
+        "                return false;",
+        "            }",
+        "            memcpy(nested, key, sizeof(nested));",
+        '            if (!key_push(nested, sizeof(nested), "sensors") ||',
+        "                !key_push_index(nested, sizeof(nested), index) ||",
+        '                !key_push(nested, sizeof(nested), "serial_number") ||',
+        "                !emaster_config_reader_u32(reader, nested, &serial_number))",
+        "            {",
+        "                return false;",
+        "            }",
+        "            sensor->serial_number = serial_number;",
+        "        }",
+        "        out->sensor_count = sensor_count;",
+        "    }",
         "    return true;",
         "}",
         "",

@@ -212,6 +212,23 @@ typedef struct
     uint32_t serial_number;
 } emaster_topology_slave_config_t;
 
+/*
+ * 传感器条目：只声明"环上有这么一个只读从站"。
+ *
+ * 单独一段而不是塞进 slaves，是因为 slaves 的语义是轴：运行期按它建轴、使能、
+ * 下发目标、做停机判据。传感器没有状态机、没有目标，塞进去会让整条轴路径都要
+ * 判断"这个轴其实不是轴"。分成两段后，轴路径一行都不用改。
+ *
+ * 传感器仍然进 WKC 与 DC 域：它掉线按轴故障处理（WKC 不符即停机）。
+ */
+typedef struct
+{
+    uint16_t position;
+    const char *sensor_id;
+    const char *profile_id;
+    uint32_t serial_number;
+} emaster_topology_sensor_config_t;
+
 /* status 原样保存用户给出的配置事实，基础设施不自行解释审批语义。 */
 typedef struct
 {
@@ -219,6 +236,9 @@ typedef struct
     const char *status;
     const emaster_topology_slave_config_t *slaves;
     size_t slave_count;
+    /* 可缺省：旧配置没有 sensors 段时为空，行为与从前一致。 */
+    const emaster_topology_sensor_config_t *sensors;
+    size_t sensor_count;
 } emaster_topology_config_t;
 
 /* 部署配置把主机、专用 EtherCAT 网口和逻辑拓扑绑定在一起。 */
