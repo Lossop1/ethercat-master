@@ -47,6 +47,48 @@
  * 退出时延为 0 的空闲态。机制尚未确定，不要引用。
  */
 
+/*
+ * 运行记录器由主站拉起：环境变量 EMASTER_RECORDER 给一条命令前缀，主站在建会话前
+ * exec 它，并带上本次部署 ID 与记录目录。
+ *
+ * 为什么用环境变量而不是写死的程序名：记录器是独立进程（可能还是 Python 脚本），
+ * 它的位置随部署形态变。写死路径等于把"设备无关"换成"只有这台机器能跑"；不给这个
+ * 变量就不拉起，默认行为与没有记录器时完全一致。
+ *
+ * 子进程不等：它靠观测口的存在与消失判断会话起止，主站退出后它自己收尾。父进程把
+ * SIGCHLD 置为忽略，避免僵尸。
+ */
+static void spawn_recorder(const char *deployment_id) {
+    const char *recorder = getenv("EMASTER_RECORDER");
+    const char *directory;
+    char command[512];
+    pid_t pid;
+
+    if (recorder == NULL || recorder[0] == '\0' || deployment_id == NULL) {
+        return;
+    }
+    directory = getenv("EMASTER_RECORDINGS_DIR");
+    if (directory == NULL || directory[0] == '\0') {
+        directory = "runtime/recordings";
+    }
+    if (snprintf(command, sizeof(command), "%s --deployment %s --out-dir %s",
+                 recorder, deployment_id, directory) >= (int)sizeof(command)) {
+        fprintf(stderr, "[记录] EMASTER_RECORDER 太长，未拉起记录器\n");
+        return;
+    }
+    pid = fork();
+    if (pid == 0) {
+        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
+        _exit(127);
+    }
+    if (pid > 0) {
+        (void)signal(SIGCHLD, SIG_IGN);
+        fprintf(stderr, "[记录] 已拉起记录器：%s\n", command);
+    } else {
+        fprintf(stderr, "[记录] 拉起记录器失败（fork 返回 %d）\n", (int)pid);
+    }
+}
+
 static volatile sig_atomic_t stop_requested = 0;
 
 static void request_stop(int signal_number) {
@@ -655,6 +697,11 @@ int main(int argc, char **argv) {
             (void)atexit(running_marker_release);
         }
     }
+
+    /*
+     * 记录器在建会话之前拉起：它自己会重试连接观测口，所以先起后起都不会丢开头。
+     */
+    spawn_recorder(deployment->deployment_id);
     if (deployment->topology == NULL) {
         fprintf(stderr, "错误：部署配置 '%s' 未指定拓扑\n", deployment->deployment_id);
         return 1;

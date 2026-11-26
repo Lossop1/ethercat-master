@@ -119,8 +119,20 @@ def run(deployment, obs_socket, out_dir, flush_seconds):
 
     # 观测口是请求/响应式：没有"订阅"动词，只能轮询 DUMP 取一段帧。
     # 环形缓冲 256 帧 = 256 ms，每 20 ms 取一次，留 10 倍余量。
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    sock.connect(obs_socket)
+    #
+    # 连接要重试：主站在建会话前拉起本进程，那时观测口还没建。重试窗口 10 秒，
+    # 覆盖"主站启动慢"的情况；超时仍连不上才报错退出。
+    deadline = time.monotonic() + 10.0
+    while True:
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(obs_socket)
+            break
+        except OSError:
+            sock.close()
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(0.05)
     send_line(sock, "HEAD")
     reply = recv_line(sock).decode("ascii", "replace").strip()
     next_index = 0
