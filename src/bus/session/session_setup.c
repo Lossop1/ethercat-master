@@ -520,62 +520,455 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
     /* 禁止映射函数隐式请求 SAFE-OP，状态切换由本会话在 DC 配置后显式执行。 */
     session->context.manualstatechange = 1;
     /*
-     * 传感器在映射前关掉 Complete Access。
+     * 传感器：过程数据方向按**设备档**钉死，不采信从站自报的 SM 方向。
      *
-     * 现场依据（HI15）：ESI 的 SM ControlByte 方向位与 SM 名称/PDO 段相反
-     * （0x1100 名为 Outputs，控制字 0x64 的方向位却是"读"），SOEM 走 CA 一次性
-     * 读 PDO 分配时把 4B/48B 排反；逐条读 0x1C12/0x1C13 的路径不受这个位影响。
-     * 这只改主站的读取方式，不动从站配置；轴不受影响（它们本来也不依赖这条）。
+     * 现场依据（HI15，2026-11-27）：从站 CoE 把 SM2/SM3 的方向报反，SOEM 的
+     * 输入/输出尺寸随之对调（实测 I=4/O=48，而 ESI、数据表、厂商 IgH 例程都是
+     * I=48/O=4），48 字节测量数据被排到输出区。设备 PdoAssign=false，0x1C12/0x1C13
+     * 也拒写（试过，且写一半失败会让从站停在"无分配"，更糟）。
+     *
+     * 因此主站按设备档直接指定方向与长度：SM2=输出(rx)、SM3=输入(tx)，并临时清掉
+     * CoE 位让 SOEM 跳过它自己那一遍推断（否则会被覆盖）。先核对 SM 地址与长度，
+     * 不符就拒绝启动 —— 宁可起不来，也不要把传感器数据读到错误的映像位置。
      */
     for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
         const emaster_session_sensor_plan_t *sensor = &session->plan->sensors[sensor_index];
         const uint16_t sensor_position = sensor->position;
-        emaster_soem_sdo_reader_context_t sdo;
-        uint16_t rx_index = 0U;
-        uint16_t tx_index = 0U;
+        ec_slavet *sensor_slave = &session->context.slavelist[sensor_position];
+        const uint16_t expected_output_bytes = sensor->pdo_set->rx_pdo_bytes;
+        const uint16_t expected_input_bytes = sensor->pdo_set->tx_pdo_bytes;
 
-        session->context.slavelist[sensor_position].CoEdetails &= (uint8_t)~ECT_COEDET_SDOCA;
-        /*
-         * 让 SOEM 用 SII 而不是 CoE 读这台传感器的过程数据映射。
-         *
-         * 现场（HI15）：从站 CoE 的 0x1C12/0x1C13 指向与 ESI 相反且拒写，
-         * 而厂商 IgH 例程（不加载 ESI、用 SII）方向正确 —— 说明 SII 里是对的。
-         * 清掉 CoE 位只影响"映射从哪读"，不改从站配置；写失败时下面的长度核对
-         * 会给出明确差异。
-         */
-        session->context.slavelist[sensor_position].mbx_proto &=
-            (uint16_t)~ECT_MBXPROT_COE;
-        /*
-         * 用 ESI 声明的分配纠正从站的 PDO 分配表。
-         *
-         * 现场（HI15）：从站 CoE 里 0x1C12/0x1C13 的指向与 ESI、数据表、厂商例程都相反，
-         * SOEM 按从站自报分配映射，于是 48 字节被当输出。设备声明 PdoAssign=false，
-         * 但实测这一族对象可写；写失败时保持原样，仍走后面的长度核对并给出明确报错。
-         */
-        if (sensor->pdo_set->rx_mapping_count > 0U &&
-            sensor->pdo_set->tx_mapping_count > 0U) {
-            rx_index = sensor->pdo_set->rx_mappings[0].index;
-            tx_index = sensor->pdo_set->tx_mappings[0].index;
+        if (sensor_slave->SM[2].SMlength != expected_output_bytes ||
+            sensor_slave->SM[3].SMlength != expected_input_bytes) {
+            fprintf(stderr,
+                    "传感器 %s（位置 %u）的 SM 长度与设备档不符：SM2=%u（期望输出 %u）、"
+                    "SM3=%u（期望输入 %u）\n",
+                    sensor->topology_sensor->sensor_id, (unsigned)sensor_position,
+                    (unsigned)sensor_slave->SM[2].SMlength,
+                    (unsigned)expected_output_bytes,
+                    (unsigned)sensor_slave->SM[3].SMlength,
+                    (unsigned)expected_input_bytes);
+            status = EMASTER_CONTROL_SESSION_PROCESS_MAP_FAILED;
+            return status;
         }
-        if (rx_index != 0U && tx_index != 0U) {
-            emaster_soem_sdo_context_init(&sdo, &session->context, sensor_position,
-                                          &session->report->audit,
-                                          EMASTER_AUDIT_PHASE_PREOP_CONFIGURATION,
-                                          session->exchange);
-            (void)emaster_soem_write_u16(&sdo, UINT16_C(0x1C12), UINT8_C(0), UINT16_C(0));
-            (void)emaster_soem_write_u16(&sdo, UINT16_C(0x1C13), UINT8_C(0), UINT16_C(0));
-            if (emaster_soem_write_u16(&sdo, UINT16_C(0x1C12), UINT8_C(1), rx_index) &&
-                emaster_soem_write_u16(&sdo, UINT16_C(0x1C13), UINT8_C(1), tx_index) &&
-                emaster_soem_write_u16(&sdo, UINT16_C(0x1C12), UINT8_C(0), UINT16_C(1)) &&
-                emaster_soem_write_u16(&sdo, UINT16_C(0x1C13), UINT8_C(0), UINT16_C(1))) {
-                fprintf(stdout, "传感器 %s：已按设备档纠正 PDO 分配（0x%04X/0x%04X）\n",
-                        sensor->topology_sensor->sensor_id, (unsigned)rx_index,
-                        (unsigned)tx_index);
-            } else {
-                fprintf(stderr,
-                        "传感器 %s：PDO 分配纠正失败，按从站自报分配继续（后续长度核对会报差异）\n",
-                        sensor->topology_sensor->sensor_id);
+        /* SOEM：SMtype 3=输出（主站写）、4=输入（主站读）。 */
+        sensor_slave->SMtype[2] = 3;
+        sensor_slave->SMtype[3] = 4;
+        sensor_slave->Obits = (uint16_t)(expected_output_bytes * 8U);
+        sensor_slave->Ibits = (uint16_t)(expected_input_bytes * 8U);
+        sensor_slave->mbx_proto &= (uint16_t)~ECT_MBXPROT_COE;
+        session->context.slavelist[sensor_position].CoEdetails &= (uint8_t)~ECT_COEDET_SDOCA;
+    }
+    io_map_size = ecx_config_map_group(&session->context, session->io_map, 0U);
+    if (io_map_size <= 0 || (size_t)io_map_size > io_map_capacity) {
+        status = EMASTER_CONTROL_SESSION_PROCESS_MAP_FAILED;
+        return status;
+    }
+    session->report->io_map_size = (size_t)io_map_size;
+    for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
+        const ec_slavet *slave = &session->context.slavelist[
+            emaster_soem_session_axis_slave(session, axis_index)];
+        const emaster_session_axis_plan_t *axis = &session->plan->axes[axis_index];
+
+        session->axes[axis_index].process_map_match =
+            slave->Obytes == axis->pdo_set->rx_pdo_bytes &&
+            slave->Ibytes == axis->pdo_set->tx_pdo_bytes &&
+            slave->Obits == (uint32_t)axis->pdo_set->rx_pdo_bytes * UINT32_C(8) &&
+            slave->Ibits == (uint32_t)axis->pdo_set->tx_pdo_bytes * UINT32_C(8) &&
+            slave->outputs != NULL && slave->inputs != NULL;
+        session->axes[axis_index].output_bytes = slave->Obytes;
+        session->axes[axis_index].input_bytes = slave->Ibytes;
+        session->axes[axis_index].output_bits = slave->Obits;
+        session->axes[axis_index].input_bits = slave->Ibits;
+        if (slave->outputs != NULL) {
+            session->axes[axis_index].output_offset_bytes =
+                (size_t)(slave->outputs - session->io_map);
+        }
+        if (slave->inputs != NULL) {
+            session->axes[axis_index].input_offset_bytes =
+                (size_t)(slave->inputs - session->io_map);
+        }
+        if (!session->axes[axis_index].process_map_match) {
+            status = EMASTER_CONTROL_SESSION_PROCESS_MAP_FAILED;
+            return status;
+        }
+    }
+    /*
+     * 传感器：只核对身份与字节数，记录输入映像偏移。
+     *
+     * 位置来自配置，不做"按身份找位置"的搜索：传感器的环上位置就是它的标识，
+     * 配错位置以后录下来的数据全是别的机器的，而那种错误在数据里看不出来。
+     *
+     * 不使能、不下发目标、不进使能阶梯 —— 它没有 CiA 402 状态机。通信健康仍走
+     * 全局 WKC：传感器掉线按轴故障处理（已定口径）。
+     */
+    for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
+        const emaster_session_sensor_plan_t *sensor = &session->plan->sensors[sensor_index];
+        const uint16_t sensor_position = sensor->position;
+        const ec_slavet *sensor_slave;
+
+        /*
+         * 位置必须落在本次扫描到的从站范围内。少了这句，配置写错位置就会越界读
+         * slavelist —— 读到的是一段不属于任何从站的内存，报出来的错与原因无关。
+         */
+        if (sensor_position == 0U ||
+            sensor_position > (uint16_t)session->bus_slave_count) {
+            fprintf(stderr,
+                    "传感器 %s 配置在位置 %u，但本次只扫描到 %d 台从站；"
+                    "改拓扑里的位置，或检查接线\n",
+                    sensor->topology_sensor->sensor_id, (unsigned)sensor_position,
+                    session->bus_slave_count);
+            status = EMASTER_CONTROL_SESSION_TOPOLOGY_MISMATCH;
+            return status;
+        }
+        sensor_slave = &session->context.slavelist[sensor_position];
+        emaster_control_session_sensor_result_t *sensor_result =
+            &session->sensors[sensor_index];
+
+        sensor_result->position = sensor_position;
+        sensor_result->identity_match = emaster_slave_identity_matches(
+            sensor->device_profile,
+            &(emaster_slave_identity_t){sensor_slave->eep_man, sensor_slave->eep_id,
+                                        sensor_slave->eep_rev});
+        if (!sensor_result->identity_match) {
+            fprintf(stderr,
+                    "传感器 %s（位置 %u）身份不符：配置期望 %04X:%08X:%08X，实际 %04X:%08X:%08X\n",
+                    sensor->topology_sensor->sensor_id, (unsigned)sensor_position,
+                    (unsigned)sensor->device_profile->identity.vendor_id,
+                    (unsigned)sensor->device_profile->identity.product_code,
+                    (unsigned)sensor->device_profile->identity.revision,
+                    (unsigned)sensor_slave->eep_man, (unsigned)sensor_slave->eep_id,
+                    (unsigned)sensor_slave->eep_rev);
+            status = EMASTER_CONTROL_SESSION_IDENTITY_MISMATCH;
+            return status;
+        }
+        sensor_result->input_bytes = sensor_slave->Ibytes;
+        sensor_result->process_map_match =
+            sensor_slave->Ibytes == sensor->pdo_set->tx_pdo_bytes &&
+            sensor_slave->Obytes == sensor->pdo_set->rx_pdo_bytes &&
+            sensor_slave->inputs != NULL;
+        if (sensor_slave->inputs != NULL) {
+            sensor_result->input_offset_bytes =
+                (size_t)(sensor_slave->inputs - session->io_map);
+        }
+        if (!sensor_result->process_map_match) {
+            fprintf(stderr,
+                    "传感器 %s（位置 %u）过程数据长度不符：配置输入 %u 字节 / 输出 %u 字节，"
+                    "实际输入 %u / 输出 %u；SM2 起=0x%04X 长=%u，SM3 起=0x%04X 长=%u；"
+                    "Ibits=%u Obits=%u\n",
+                    sensor->topology_sensor->sensor_id, (unsigned)sensor_position,
+                    (unsigned)sensor->pdo_set->tx_pdo_bytes,
+                    (unsigned)sensor->pdo_set->rx_pdo_bytes, (unsigned)sensor_slave->Ibytes,
+                    (unsigned)sensor_slave->Obytes,
+                    (unsigned)sensor_slave->SM[2].StartAddr,
+                    (unsigned)sensor_slave->SM[2].SMlength,
+                    (unsigned)sensor_slave->SM[3].StartAddr,
+                    (unsigned)sensor_slave->SM[3].SMlength,
+                    (unsigned)sensor_slave->Ibits, (unsigned)sensor_slave->Obits);
+            status = EMASTER_CONTROL_SESSION_PROCESS_MAP_FAILED;
+            return status;
+        }
+    }
+    /* 报告里的传感器数组有固定容量；超出部分不复制，数量按实际复制的报。 */
+    session->report->sensor_count = 0U;
+    for (sensor_index = 0U;
+         sensor_index < session->plan->sensor_count && sensor_index < 8U; ++sensor_index) {
+        session->report->sensors[sensor_index] = session->sensors[sensor_index];
+        session->report->sensor_count = sensor_index + 1U;
+    }
+    session->process_map_ready = true;
+    for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
+        if (session->plan->axes[axis_index].operation_profile->sync_strategy ==
+            EMASTER_SYNC_STRATEGY_DC) {
+            session->dc_required = true;
+            session->axes[axis_index].dc.requested = true;
+            session->axes[axis_index].dc.requested_cycle_ns = session->plan->cycle_ns;
+            session->axes[axis_index].dc.requested_shift_ns =
+                session->plan->axes[axis_index].operation_profile->sync0_shift_ns;
+            if (session->plan->axes[axis_index].operation_profile->assign_activate <= UINT16_MAX) {
+                session->axes[axis_index].dc.requested_assign_activate =
+                    (uint16_t)session->plan->axes[axis_index].operation_profile->assign_activate;
             }
+        }
+    }
+    session->report->dc_required = session->dc_required;
+    /*
+     * 传感器必须与轴在同一个 DC 域里：把 IMU 放进这条总线的唯一理由就是同拍。
+     * 没有任何轴启用 DC 时，下面那段传感器 DC 配置整段不会执行，传感器会按 SM
+     * 同步跑 —— 与关节差半拍，而且从报告里看不出来。宁可拒绝启动。
+     */
+    if (session->plan->sensor_count > 0U && session->plan->axis_count > 0U &&
+        !session->dc_required) {
+        fprintf(stderr,
+                "配置了 %zu 台传感器，但没有任何轴启用 DC：传感器只能与关节同 DC 域，"
+                "拒绝启动\n",
+                session->plan->sensor_count);
+        status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
+        return status;
+    }
+    if (session->dc_required) {
+        uint32_t cycle_value;
+        uint16_t activation;
+
+        if (!ecx_configdc(&session->context)) {
+            status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
+            return status;
+        }
+        session->report->dc_configured = true;
+        session->report->dc_reference_slave = session->context.grouplist[0].DCnext;
+        for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
+            const uint16_t slave_position =
+                emaster_soem_session_axis_slave(session, axis_index);
+            const ec_slavet *slave = &session->context.slavelist[slave_position];
+
+            if (session->plan->axes[axis_index].operation_profile->sync_strategy !=
+                EMASTER_SYNC_STRATEGY_DC) {
+                continue;
+            }
+            session->axes[axis_index].dc.slave_capable = slave->hasdc != 0U;
+            if (slave->hasdc == 0U ||
+                session->plan->axes[axis_index].operation_profile->assign_activate > UINT16_MAX) {
+                status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
+                return status;
+            }
+            ecx_dcsync0(&session->context, slave_position, TRUE, session->plan->cycle_ns,
+                        session->plan->axes[axis_index].operation_profile->sync0_shift_ns);
+            session->images[axis_index].sync0_configured = true;
+            session->axes[axis_index].dc.sync0_requested = true;
+            session->axes[axis_index].dc.sync0_active = slave->DCactive != 0U;
+            session->axes[axis_index].dc.soem_shift_ns = slave->DCshift;
+            /* 只要某一轴已经激活，后续任何失败路径都必须执行统一关闭。 */
+            session->sync0_started = true;
+            /* DCCUC 与 DCSYNCACT 是连续的 8 位寄存器；按 16 位读回才能核对完整
+             * AssignActivate，而不是只确认 SOEM 当前默认激活的 Sync0 位。 */
+            if (!emaster_session_observer_read_dc_register(
+                    &session->context, slave_position, ECT_REG_DCCYCLE0, &cycle_value,
+                    (uint16_t)sizeof(cycle_value), &session->report->audit,
+                    EMASTER_AUDIT_PHASE_PREOP_CONFIGURATION, session->exchange) ||
+                !emaster_session_observer_read_dc_register(
+                    &session->context, slave_position, ECT_REG_DCCUC, &activation,
+                    (uint16_t)sizeof(activation), &session->report->audit,
+                    EMASTER_AUDIT_PHASE_PREOP_CONFIGURATION, session->exchange) ||
+                etohl(cycle_value) != session->plan->cycle_ns ||
+                etohs(activation) !=
+                    (uint16_t)session->plan->axes[axis_index].operation_profile->assign_activate) {
+                status = EMASTER_CONTROL_SESSION_SYNC0_CONFIG_FAILED;
+                return status;
+            }
+            session->axes[axis_index].dc.register_read_succeeded = true;
+            session->axes[axis_index].dc.observed_cycle_ns = etohl(cycle_value);
+            session->axes[axis_index].dc.observed_assign_activate = etohs(activation);
+        }
+        if (session->report->audit.allocation_failed) {
+            status = EMASTER_CONTROL_SESSION_AUDIT_FAILED;
+            return status;
+        }
+    }
+
+    /*
+     * 传感器进同一个 DC 域。
+     *
+     * 同步参数从第一个轴的运行方案借：整个环只有一个 Sync0 周期与时相，传感器
+     * 若用另一套参数就不同拍了，而"同拍"正是把 IMU 放进这条总线的唯一理由。
+     * 硬前提是传感器自己支持 DC —— 设备档说 false 就直接失败，不悄悄退化成
+     * SM 同步：那会让姿态数据与关节数据差半拍，且看不出来。
+     */
+    if (session->dc_required) {
+        for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
+            const emaster_session_sensor_plan_t *sensor =
+                &session->plan->sensors[sensor_index];
+            const uint16_t sensor_slave_position = sensor->position;
+            ec_slavet *sensor_slave = &session->context.slavelist[sensor_slave_position];
+            emaster_control_session_sensor_result_t *sensor_result =
+                &session->sensors[sensor_index];
+            const emaster_operation_profile_t *reference_profile = NULL;
+            uint32_t sensor_cycle_value = 0U;
+            uint16_t sensor_activation = 0U;
+            size_t reference_index;
+
+            for (reference_index = 0U; reference_index < session->plan->axis_count;
+                 ++reference_index) {
+                if (session->plan->axes[reference_index].operation_profile->sync_strategy ==
+                    EMASTER_SYNC_STRATEGY_DC) {
+                    reference_profile =
+                        session->plan->axes[reference_index].operation_profile;
+                    break;
+                }
+            }
+            if (reference_profile == NULL || !sensor->device_profile->supports_distributed_clocks) {
+                fprintf(stderr,
+                        "传感器 %s 无法进入 DC 域：%s\n",
+                        sensor->topology_sensor->sensor_id,
+                        reference_profile == NULL ? "没有轴启用 DC，无法借用同步参数"
+                                                  : "设备档声明不支持分布式时钟");
+                status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
+                return status;
+            }
+            /* ecx_dcsync0 无返回值；是否生效靠下面的寄存器回读判定。 */
+            ecx_dcsync0(&session->context, sensor_slave_position, TRUE,
+                        session->plan->cycle_ns, reference_profile->sync0_shift_ns);
+            sensor_result->dc_configured = true;
+            sensor_result->sync0_active = sensor_slave->DCactive != 0U;
+            if (!emaster_session_observer_read_dc_register(
+                    &session->context, sensor_slave_position, ECT_REG_DCCYCLE0,
+                    &sensor_cycle_value, (uint16_t)sizeof(sensor_cycle_value),
+                    &session->report->audit, EMASTER_AUDIT_PHASE_PREOP_CONFIGURATION,
+                    session->exchange) ||
+                !emaster_session_observer_read_dc_register(
+                    &session->context, sensor_slave_position, ECT_REG_DCCUC,
+                    &sensor_activation, (uint16_t)sizeof(sensor_activation),
+                    &session->report->audit, EMASTER_AUDIT_PHASE_PREOP_CONFIGURATION,
+                    session->exchange) ||
+                etohl(sensor_cycle_value) != session->plan->cycle_ns ||
+                etohs(sensor_activation) != (uint16_t)reference_profile->assign_activate) {
+                fprintf(stderr,
+                        "传感器 %s（位置 %u）DC 回读不符：周期 %u（期望 %u），"
+                        "激活 0x%04X（期望 0x%04X）\n",
+                        sensor->topology_sensor->sensor_id, (unsigned)sensor_slave_position,
+                        (unsigned)etohl(sensor_cycle_value),
+                        (unsigned)session->plan->cycle_ns,
+                        (unsigned)etohs(sensor_activation),
+                        (unsigned)(uint16_t)reference_profile->assign_activate);
+                status = EMASTER_CONTROL_SESSION_SYNC0_CONFIG_FAILED;
+                return status;
+            }
+            sensor_result->observed_cycle_ns = etohl(sensor_cycle_value);
+            sensor_result->observed_assign_activate = etohs(sensor_activation);
+        }
+        /*
+         * DC 参考从站必须是轴。传感器没有运行方案，若它排在环首，SOEM 会把参考
+         * 定到它身上——DC 时相就跟着一个只读设备走，关节的同步质量随之改变，
+         * 而这种变化在报告里只表现为"某天开始有点抖"。宁可拒绝启动并说清原因。
+         */
+        {
+            const uint16_t reference_slave = session->context.grouplist[0].DCnext;
+            bool reference_is_axis = false;
+            size_t check_index;
+
+            for (check_index = 0U; check_index < session->plan->axis_count; ++check_index) {
+                if (session->axes[check_index].position == reference_slave) {
+                    reference_is_axis = true;
+                    break;
+                }
+            }
+            if (!reference_is_axis && session->plan->sensor_count > 0U) {
+                fprintf(stderr,
+                        "DC 参考从站是位置 %u 的传感器；请把轴排在传感器前面再接线，"
+                        "参考从站必须是轴\n",
+                        (unsigned)reference_slave);
+                status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
+                return status;
+            }
+        }
+    }
+
+    session->context.slavelist[0].state = EC_STATE_SAFE_OP;
+    if (ecx_writestate(&session->context, 0U) <= 0 ||
+        ecx_statecheck(&session->context, 0U, EC_STATE_SAFE_OP, EC_TIMEOUTSTATE * 4) !=
+            EC_STATE_SAFE_OP) {
+        ecx_readstate(&session->context);
+        status = EMASTER_CONTROL_SESSION_SAFE_OP_NOT_REACHED;
+        return status;
+    }
+    session->report->safe_op_reached = true;
+    emaster_soem_session_set_state(session, EMASTER_CONTROL_STATE_SAFE_OP,
+                                   EMASTER_CONTROL_SESSION_OK);
+
+    /* ESI 的 SO 初始化命令必须在从站已到 SAFE-OP、请求 OP 之前执行。 */
+    for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
+        const emaster_pdo_set_profile_t *pdo_set = session->plan->axes[axis_index].pdo_set;
+        const emaster_operation_mode_t *operation_mode =
+            session->plan->axes[axis_index].operation_mode;
+        int8_t mode_value;
+        size_t command_index;
+        emaster_soem_sdo_reader_context_t sdo;
+
+        emaster_soem_sdo_context_init(&sdo, &session->context,
+                                      emaster_soem_session_axis_slave(session, axis_index),
+                                      &session->report->audit,
+                                      EMASTER_AUDIT_PHASE_SAFEOP_INITIALIZATION, session->exchange);
+
+        if (pdo_set->mode_init_on_safeop_to_op) {
+            if (!emaster_soem_write_i8(&sdo, pdo_set->mode_init_index, pdo_set->mode_init_subindex,
+                                       pdo_set->mode_init_value)) {
+                status = EMASTER_CONTROL_SESSION_SDO_WRITE_FAILED;
+                return status;
+            }
+            if (!emaster_soem_read_i8(&sdo, pdo_set->mode_init_index, pdo_set->mode_init_subindex,
+                                      &mode_value) ||
+                mode_value != pdo_set->mode_init_value) {
+                status = EMASTER_CONTROL_SESSION_SDO_READBACK_FAILED;
+                return status;
+            }
+            session->axes[axis_index].mode_command_sdo_read = true;
+            session->axes[axis_index].mode_command_sdo = mode_value;
+        }
+        for (command_index = 0U; command_index < operation_mode->safeop_to_op_sdo_write_count;
+             ++command_index) {
+            const emaster_sdo_write_config_t *command =
+                &operation_mode->safeop_to_op_sdo_writes[command_index];
+
+            if (!write_and_verify_configured_sdo(&sdo, command)) {
+                status = EMASTER_CONTROL_SESSION_SDO_READBACK_FAILED;
+                return status;
+            }
+        }
+        /* 所有 SAFE-OP 初始化项生效后，再采集模式显示和同一时刻的故障对象。 */
+        session->axes[axis_index].safeop_mode_display_sdo_read = emaster_soem_read_i8(
+            &sdo, UINT16_C(0x6061), UINT8_C(0), &session->axes[axis_index].safeop_mode_display_sdo);
+        emaster_session_observer_read_drive(
+            &sdo, session->plan->axes[axis_index].device_profile,
+            &session->axes[axis_index].safeop_drive_diagnostic);
+
+        /* 读取增益参数 (2008h) - 记录控制环配置 */
+        session->axes[axis_index].gain_parameters_read = true;
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(1), &session->axes[axis_index].velocity_loop_kp);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(2), &session->axes[axis_index].velocity_loop_ki);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(3), &session->axes[axis_index].velocity_loop_kd);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(4), &session->axes[axis_index].position_loop_kp);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(5), &session->axes[axis_index].position_loop_ki);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(6), &session->axes[axis_index].position_loop_kd);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(7), &session->axes[axis_index].current_loop_kp);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(8), &session->axes[axis_index].current_loop_ki);
+        session->axes[axis_index].gain_parameters_read &= emaster_soem_read_u16(
+            &sdo, UINT16_C(0x2008), UINT8_C(9), &session->axes[axis_index].current_loop_kd);
+
+        if (session->axes[axis_index].gain_parameters_read) {
+            fprintf(stderr, "[2008h] 轴%zu 增益参数:\n"
+                   "  速度环: Kp=%u Ki=%u Kd=%u (单位 0.01)\n"
+                   "  位置环: Kp=%u Ki=%u Kd=%u (单位 0.01)\n"
+                   "  电流环: Kp=%u Ki=%u Kd=%u (单位 0.01)\n",
+                   axis_index,
+                   session->axes[axis_index].velocity_loop_kp,
+                   session->axes[axis_index].velocity_loop_ki,
+                   session->axes[axis_index].velocity_loop_kd,
+                   session->axes[axis_index].position_loop_kp,
+                   session->axes[axis_index].position_loop_ki,
+                   session->axes[axis_index].position_loop_kd,
+                   session->axes[axis_index].current_loop_kp,
+                   session->axes[axis_index].current_loop_ki,
+                   session->axes[axis_index].current_loop_kd);
+        } else {
+            fprintf(stderr, "[2008h] 警告：轴%zu 增益参数读取失败\n", axis_index);
+        }
+
+        if (session->report->audit.allocation_failed) {
+            status = EMASTER_CONTROL_SESSION_AUDIT_FAILED;
+            return status;
+        }
+    }
+
+    return EMASTER_CONTROL_SESSION_OK;
+}
+
         }
     }
     io_map_size = ecx_config_map_group(&session->context, session->io_map, 0U);
