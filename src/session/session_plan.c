@@ -3,6 +3,7 @@
 #include "emaster/cia402/controller.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 static emaster_session_plan_status_t
