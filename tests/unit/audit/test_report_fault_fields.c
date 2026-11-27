@@ -1,4 +1,4 @@
-/*
+﻿/*
  * 报告里 P12.17 那块故障证据的回归测试：字段有没有落盘、值对不对、"没记过"会不会
  * 被渲染成一个看起来像读数的 0。
  *
@@ -536,8 +536,8 @@ int main(int argc, char **argv)
      * 时间，现场改了配置再跑，中间的差异全靠人记。升到 24 的理由：逐轴多了首次使能时
      * 的 0x6041——停机判据掩码要由"使能时长什么样、停住时长什么样"推出，23 及以前
      * 报告里只有停住后的值。 */
-    check(strstr(text, "\"schema_version\":29") != NULL,
-          "schema_version 是 29（传感器陈旧计数）");
+    check(strstr(text, "\"schema_version\":30") != NULL,
+          "schema_version 是 30（驱动器量程与额定值）");
     check(strstr(text, "\"binary_version\":\"") != NULL,
           "报告带构建版本，复现时能确定是哪版二进制");
     check(strstr(text,

@@ -275,6 +275,16 @@ typedef struct
     bool mode_display_sdo_read;
     int8_t mode_display_sdo;
     bool software_position_limits_read;
+    /*
+     * 量程与额定值（6072 最大转矩、6073 最大电流、6075 额定电流、6076 额定转矩）。
+     * 只有测量值没有这几个数，报告回答不了"离极限多远"；而且同一批电机可能
+     * 被配成不同的限值（台架实测两台就不一致），不记就看不出来。
+     */
+    bool drive_limits_read;
+    uint16_t max_torque_6072;
+    uint16_t max_current_6073;
+    uint32_t rated_current_6075;
+    uint32_t rated_torque_6076;
     int32_t software_position_limit_min;
     int32_t software_position_limit_max;
     bool following_error_read;

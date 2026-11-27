@@ -1,4 +1,4 @@
-#include "report_sections.h"
+﻿#include "report_sections.h"
 
 #include "json_writer.h"
 
@@ -823,6 +823,14 @@ static bool write_axis(FILE *stream,
         "\"remote\":%s,\"target_reached\":%s,\"internal_limit_active\":%s,"
         "\"mode_specific_bits\":%u,\"manufacturer_specific_bits\":%u,"
         "\"software_position_limits_read\":%s,"
+        /*
+         * 量程与额定（6072/6073/6075/6076）。只有测量值回答不了"离极限多远"，
+         * 同批电机也可能被配成不同限值（台架实测 18000 与 12000）。
+         * 读不到时照常印 0，由 drive_limits_read=false 说明原因。
+         */
+        "\"drive_limits_read\":%s,\"max_torque_6072\":%u,"
+        "\"max_current_6073\":%u,\"rated_current_6075\":%" PRIu32 ","
+        "\"rated_torque_6076\":%" PRIu32 ","
         "\"software_position_limit_min\":%" PRId32 ","
         "\"software_position_limit_max\":%" PRId32 ","
         "\"following_error_read\":%s,\"following_error_actual\":%" PRId32 ","
@@ -926,6 +934,11 @@ static bool write_axis(FILE *stream,
         (unsigned int)axis->mode_specific_status,
         (unsigned int)axis->manufacturer_specific_status,
         axis->software_position_limits_read ? "true" : "false",
+        axis->drive_limits_read ? "true" : "false",
+        (unsigned)axis->max_torque_6072,
+        (unsigned)axis->max_current_6073,
+        (unsigned)axis->rated_current_6075,
+        (unsigned)axis->rated_torque_6076,
         axis->software_position_limit_min,
         axis->software_position_limit_max,
         axis->following_error_read ? "true" : "false",
@@ -1627,7 +1640,7 @@ bool emaster_run_report_write(FILE *stream,
      * 两次交换给出同一个样本（厂商文档明确提示）；没有这两列，报告分不清"1 kHz 全
      * 是新样本"与"一半是重复值"。
      */
-    REQUIRE_WRITE(fputs("{\"schema_version\":29,\"binary_version\":", stream) != EOF);
+    REQUIRE_WRITE(fputs("{\"schema_version\":30,\"binary_version\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, EMASTER_VERSION));
     REQUIRE_WRITE(fputs(",\"generated_at_utc\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, generated_at_utc));

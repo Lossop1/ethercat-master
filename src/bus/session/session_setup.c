@@ -404,6 +404,21 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
         session->axes[axis_index].following_error_timeout_read =
             emaster_soem_read_u16(&sdo, UINT16_C(0x6066), UINT8_C(0),
                                   &session->axes[axis_index].following_error_timeout);
+        /*
+         * 量程与额定值（6072/6073/6075/6076）。测量值单独存在时回答不了
+         * "离极限多远"，而且同一批电机可能被配成不同限值——台架两台就是
+         * 18000 与 12000。读到就记；读不到保持 false，报告里印 na。
+         */
+        session->axes[axis_index].drive_limits_read =
+            emaster_soem_read_u16(&sdo, UINT16_C(0x6072), UINT8_C(0),
+                                  &session->axes[axis_index].max_torque_6072) &&
+            emaster_soem_read_u16(&sdo, UINT16_C(0x6073), UINT8_C(0),
+                                  &session->axes[axis_index].max_current_6073) &&
+            emaster_soem_read_u32(&sdo, UINT16_C(0x6075), UINT8_C(0),
+                                  &session->axes[axis_index].rated_current_6075) &&
+            emaster_soem_read_u32(&sdo, UINT16_C(0x6076), UINT8_C(0),
+                                  &session->axes[axis_index].rated_torque_6076);
+
         if (session->plan->motion_profile != NULL ||
             session->position_target_source != NULL) {
             session->axes[axis_index].software_position_limits_read =
