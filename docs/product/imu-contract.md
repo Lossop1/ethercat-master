@@ -235,6 +235,8 @@ python3 tools/gen/emaster_config.py build
 | 只有 IMU | 传感器自己的 `#x300` + 部署周期，`shift=0` | `dc.required/configured/startup_stable=true`、传感器 `dc_configured=true`、回读周期 1000000 ns、激活 `0x0300`(768)、`Sync0关闭=通过` |
 | 有轴 + IMU | 全网一个 Sync0：借用第一个 DC 轴的周期与时相 | 3 轴 + IMU：WKC 12/12、三轴各动 700/521/248 计数、IMU 同时可读、`Sync0关闭=通过`、rc=0 |
 
+参数取舍（审核后修正）：**使能位优先用设备自己的 `assign_activate_dc`**（同一个 `0x0300` 在不同厂商那里用不用 SYNC1、看门狗位都可能不同），周期与时相仍跟轴；设备没声明该位时才退回轴的，两者不同会打印警告。`dc_reference_slave` 在纯传感器会话里可能是传感器本身（字段含义已扩展）。参考从站校验只在“存在启用 DC 的轴”时要求参考是轴——轴全用 SM 时允许传感器作参考。
+
 传感器不支持 DC（`assign_activate_dc=0` 或 `supports_distributed_clocks=false`）时**不再拒绝启动**：
 退 SM 同步，终端打印“按 SM 同步运行”，报告 `dc_required=false` 如实反映精度降级。
 
