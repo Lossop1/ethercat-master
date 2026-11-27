@@ -253,12 +253,18 @@ def profile_values(document: dict[str, Any]) -> dict[str, object]:
     pdo_values = [pdo_set_values(item, profile_id) for item in pdo_sets]
     if reference_id not in {item["id"] for item in pdo_values}:
         raise ValueError(f"设备 {profile_id} 的 reference_pdo_set_id 不存在")
-    safe_stop_status_mask = parse_unsigned(
-        protocol["safe_stop_status_mask"], "protocol.safe_stop_status_mask", 0xFFFF
-    )
-    safe_stop_status_value = parse_unsigned(
-        protocol["safe_stop_status_value"], "protocol.safe_stop_status_value", 0xFFFF
-    )
+    # 传感器没有停机判据：这两项不在它的设备档里，按 0 处理（运行期本来就把
+    # 掩码 0 解释为"没有设备侧判据"）。轴仍然必须显式给出。
+    if protocol.get("role") == "sensor":
+        safe_stop_status_mask = 0
+        safe_stop_status_value = 0
+    else:
+        safe_stop_status_mask = parse_unsigned(
+            protocol["safe_stop_status_mask"], "protocol.safe_stop_status_mask", 0xFFFF
+        )
+        safe_stop_status_value = parse_unsigned(
+            protocol["safe_stop_status_value"], "protocol.safe_stop_status_value", 0xFFFF
+        )
     # 掩码为 0 是合法且含义明确的：这台设备没有可靠的设备侧停机判据。运行期据此
     # 只走标准 CiA 402 状态判据（session_shutdown.c 里 device_safe 本来就带非零检查）。
     # 禁止它反而是逼人写一个假的位；期望值必须同时为 0，否则那句话自相矛盾。
