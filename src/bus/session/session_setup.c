@@ -519,6 +519,18 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
     }
     /* 禁止映射函数隐式请求 SAFE-OP，状态切换由本会话在 DC 配置后显式执行。 */
     session->context.manualstatechange = 1;
+    /*
+     * 传感器在映射前关掉 Complete Access。
+     *
+     * 现场依据（HI15）：ESI 的 SM ControlByte 方向位与 SM 名称/PDO 段相反
+     * （0x1100 名为 Outputs，控制字 0x64 的方向位却是"读"），SOEM 走 CA 一次性
+     * 读 PDO 分配时把 4B/48B 排反；逐条读 0x1C12/0x1C13 的路径不受这个位影响。
+     * 这只改主站的读取方式，不动从站配置；轴不受影响（它们本来也不依赖这条）。
+     */
+    for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
+        const uint16_t sensor_position = session->plan->sensors[sensor_index].position;
+        session->context.slavelist[sensor_position].CoEdetails &= (uint8_t)~ECT_COEDET_SDOCA;
+    }
     io_map_size = ecx_config_map_group(&session->context, session->io_map, 0U);
     if (io_map_size <= 0 || (size_t)io_map_size > io_map_capacity) {
         status = EMASTER_CONTROL_SESSION_PROCESS_MAP_FAILED;
