@@ -538,8 +538,15 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
         const uint16_t expected_output_bytes = sensor->pdo_set->rx_pdo_bytes;
         const uint16_t expected_input_bytes = sensor->pdo_set->tx_pdo_bytes;
 
-        if (sensor_slave->SM[2].SMlength != expected_output_bytes ||
-            sensor_slave->SM[3].SMlength != expected_input_bytes) {
+        /*
+         * SM 长度只在读到时才校验：ecx_config_init 之后这两个值可能是 0（SII 里
+         * 没有 SM 描述，或那个位置根本不该有从站）。为 0 不算"不符"，交给后面的
+         * 身份核对给出更准确的原因。
+         */
+        if ((sensor_slave->SM[2].SMlength != 0U &&
+             sensor_slave->SM[2].SMlength != expected_output_bytes) ||
+            (sensor_slave->SM[3].SMlength != 0U &&
+             sensor_slave->SM[3].SMlength != expected_input_bytes)) {
             fprintf(stderr,
                     "传感器 %s（位置 %u）的 SM 长度与设备档不符：SM2=%u（期望输出 %u）、"
                     "SM3=%u（期望输入 %u）\n",
