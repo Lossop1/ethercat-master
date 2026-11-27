@@ -261,6 +261,13 @@ int main(int argc, char *argv[])
         const ec_slavet *slave = &context.slavelist[index];
         uint32_t gear_motor = 0U;
         uint32_t gear_shaft = 0U;
+        /* 额定/最大电流与额定转矩：换算单位要靠它们，而 ESI 里没有单位说明。 */
+        uint32_t rated_current_6075 = 0U;
+        uint32_t rated_torque_6076 = 0U;
+        uint16_t max_current_6073 = 0U;
+        bool rated_current_read = false;
+        bool rated_torque_read = false;
+        bool max_current_read = false;
         uint32_t encoder_increments = 0U;
         uint32_t encoder_revolutions = 0U;
         uint32_t serial_number = 0U;
@@ -269,6 +276,9 @@ int main(int argc, char *argv[])
         char encoder_increments_text[24];
         char encoder_revolutions_text[24];
         char serial_number_text[24];
+        char rated_current_text[24];
+        char rated_torque_text[24];
+        char max_current_text[24];
         bool gear_read = false;
         bool encoder_read = false;
         bool serial_number_read = false;
@@ -304,6 +314,17 @@ int main(int argc, char *argv[])
              */
             serial_number_read = read_u32(&context, (uint16_t)index, UINT16_C(0x1018),
                                           UINT8_C(0x04), &serial_number);
+            /*
+             * 电流/转矩的刻度基准。ESIC 的对象描述里没有单位（Desc 为空），
+             * 只能靠这三个值与手册的转换因子一起算；读不出来就印 na，
+             * 不拿 0 冒充。
+             */
+            rated_current_read = read_u32(&context, (uint16_t)index, UINT16_C(0x6075),
+                                          UINT8_C(0x00), &rated_current_6075);
+            rated_torque_read = read_u32(&context, (uint16_t)index, UINT16_C(0x6076),
+                                         UINT8_C(0x00), &rated_torque_6076);
+            max_current_read = read_u16(&context, (uint16_t)index, UINT16_C(0x6073),
+                                        UINT8_C(0x00), &max_current_6073);
         }
 
         /*
@@ -481,12 +502,19 @@ int main(int argc, char *argv[])
          * 序列号紧跟在身份三元组后面：`init-site` 只从这一小段取身份，顺序变了
          * 它就取不到。其余字段保持原顺序。
          */
+        format_u32(rated_current_text, sizeof(rated_current_text), rated_current_read,
+                   rated_current_6075);
+        format_u32(max_current_text, sizeof(max_current_text), max_current_read,
+                   (uint32_t)max_current_6073);
+        format_u32(rated_torque_text, sizeof(rated_torque_text), rated_torque_read,
+                   rated_torque_6076);
         printf("slave=%d name=%s vendor=0x%08X product=0x%08X revision=0x%08X "
                "serial=%s state=%u al_status=0x%04X dc=%d coe=%d mbx_rl=%u cfgadr=%u al_wkc=%d "
                "alctl_wkc=%d state_after=%u ack_wkc=%d al_code=0x%04X errbit=%d "
                "gear=%s/%s enc=%s/%s "
                "maxspeed_6080=%s pvel_6081=%s pacc_6083=%s pdec_6084=%s "
-               "cia402_6041=%s cia402=%s cia402_603f=%s fault_203f=%s fault_203e=%s\n",
+               "cia402_6041=%s cia402=%s cia402_603f=%s fault_203f=%s fault_203e=%s "
+              "rated_current_6075=%s max_current_6073=%s rated_torque_6076=%s\n",
                index, slave->name, (unsigned)slave->eep_man, (unsigned)slave->eep_id,
                (unsigned)slave->eep_rev, serial_number_text, (unsigned)slave->state,
                (unsigned)slave->ALstatuscode, slave->hasdc != 0U ? 1 : 0,
@@ -495,9 +523,11 @@ int main(int argc, char *argv[])
                alctl_wkc, (unsigned)(etohs(al_after) & 0x0fU), al_after_wkc,
                (unsigned)al_code, al_error_bit ? 1 : 0,
                gear_motor_text, gear_shaft_text, encoder_increments_text,
+               rated_current_text, max_current_text, rated_torque_text,
                encoder_revolutions_text, max_motor_speed_text, profile_velocity_text,
                profile_acceleration_text, profile_deceleration_text, statusword_text,
                cia402_state, error_code_text, vendor_fault_text, vendor_ext_text);
+        /* 上面三个文本缓冲在打印前格式化。 */
     }
 
     /* 看完就把全体请求回 INIT：本工具不参与运行，不该把从站留在 PRE-OP。 */
