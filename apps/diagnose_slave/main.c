@@ -268,6 +268,9 @@ int main(int argc, char *argv[])
         bool rated_current_read = false;
         bool rated_torque_read = false;
         bool max_current_read = false;
+        /* 2000h:02 转矩常数（Float32，N·m/A 转子侧）：力矩刻度的独立参照。 */
+        uint32_t torque_constant_bits = 0U;
+        bool torque_constant_read = false;
         uint32_t encoder_increments = 0U;
         uint32_t encoder_revolutions = 0U;
         uint32_t serial_number = 0U;
@@ -277,6 +280,7 @@ int main(int argc, char *argv[])
         char encoder_revolutions_text[24];
         char serial_number_text[24];
         char rated_current_text[24];
+        char torque_constant_text[24];
         char rated_torque_text[24];
         char max_current_text[24];
         bool gear_read = false;
@@ -325,6 +329,12 @@ int main(int argc, char *argv[])
                                          UINT8_C(0x00), &rated_torque_6076);
             max_current_read = read_u16(&context, (uint16_t)index, UINT16_C(0x6073),
                                         UINT8_C(0x00), &max_current_6073);
+            /*
+             * 2000h:02 厂商对象：转矩常数（Float32）。手册给的出厂值是 0.097，
+             * 但实测与它差一个数量级，所以要读驱动器里真实生效的那个值。
+             */
+            torque_constant_read = read_u32(&context, (uint16_t)index, UINT16_C(0x2000),
+                                            UINT8_C(0x02), &torque_constant_bits);
         }
 
         /*
@@ -508,13 +518,21 @@ int main(int argc, char *argv[])
                    (uint32_t)max_current_6073);
         format_u32(rated_torque_text, sizeof(rated_torque_text), rated_torque_read,
                    rated_torque_6076);
+        if (torque_constant_read) {
+            double value;
+            memcpy(&value, &torque_constant_bits, sizeof(value));
+            snprintf(torque_constant_text, sizeof(torque_constant_text), "%.6f", value);
+        } else {
+            snprintf(torque_constant_text, sizeof(torque_constant_text), "na");
+        }
         printf("slave=%d name=%s vendor=0x%08X product=0x%08X revision=0x%08X "
                "serial=%s state=%u al_status=0x%04X dc=%d coe=%d mbx_rl=%u cfgadr=%u al_wkc=%d "
                "alctl_wkc=%d state_after=%u ack_wkc=%d al_code=0x%04X errbit=%d "
                "gear=%s/%s enc=%s/%s "
                "maxspeed_6080=%s pvel_6081=%s pacc_6083=%s pdec_6084=%s "
                "cia402_6041=%s cia402=%s cia402_603f=%s fault_203f=%s fault_203e=%s "
-              "rated_current_6075=%s max_current_6073=%s rated_torque_6076=%s\n",
+              "rated_current_6075=%s max_current_6073=%s rated_torque_6076=%s "
+              "torque_constant_2000_02=%s\n",
                index, slave->name, (unsigned)slave->eep_man, (unsigned)slave->eep_id,
                (unsigned)slave->eep_rev, serial_number_text, (unsigned)slave->state,
                (unsigned)slave->ALstatuscode, slave->hasdc != 0U ? 1 : 0,
@@ -526,7 +544,8 @@ int main(int argc, char *argv[])
                encoder_revolutions_text, max_motor_speed_text, profile_velocity_text,
                profile_acceleration_text, profile_deceleration_text, statusword_text,
                cia402_state, error_code_text, vendor_fault_text, vendor_ext_text,
-               rated_current_text, max_current_text, rated_torque_text);
+               rated_current_text, max_current_text, rated_torque_text,
+               torque_constant_text);
         /* 上面三个文本缓冲在打印前格式化。 */
     }
 
