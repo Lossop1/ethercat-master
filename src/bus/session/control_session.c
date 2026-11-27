@@ -140,10 +140,18 @@ static emaster_control_session_status_t allocate_session(emaster_soem_session_t 
             }
         }
     }
-    if (!emaster_multiaxis_coordinator_init(&session->coordinator, session->controllers,
-                                            session->plan->axis_count)) {
-        status = EMASTER_CONTROL_SESSION_CONTROLLER_FAILED;
-        return status;
+    /*
+     * 0 轴会话（纯传感器）没有协调对象：协调器的语义是"多轴整帧发布"，
+     * 没有轴就没有可协调的东西。置零即可，周期路径按 axis_count 判空。
+     */
+    if (session->plan->axis_count > 0U) {
+        if (!emaster_multiaxis_coordinator_init(&session->coordinator, session->controllers,
+                                                session->plan->axis_count)) {
+            status = EMASTER_CONTROL_SESSION_CONTROLLER_FAILED;
+            return status;
+        }
+    } else {
+        memset(&session->coordinator, 0, sizeof(session->coordinator));
     }
     /*
      * 观测通道。开关关闭或分配失败时返回 false，会话照常继续——观测是旁路，它的
