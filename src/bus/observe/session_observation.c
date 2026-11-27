@@ -156,6 +156,10 @@ static void observation_fill_axis(const emaster_soem_session_t *session,
     out_axis->flags = flags;
 }
 
+/* 传感器样本读取器：定义在本文件末尾，服务器创建处要用到它。 */
+static void observation_read_sensor_sample(
+    void *context, emaster_observation_wire_sensor_sample_t *out);
+
 bool emaster_soem_session_observation_open(emaster_soem_session_t *session)
 {
     if (session == NULL || session->observation_ring != NULL)
