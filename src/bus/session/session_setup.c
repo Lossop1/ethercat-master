@@ -698,10 +698,6 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
      */
     if (!session->dc_required) {
         for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
-            fprintf(stdout, "传感器 %s：目录里 AssignActivate DC=0x%04X SM=0x%04X\\n",
-                    session->plan->sensors[sensor_index].topology_sensor->sensor_id,
-                    (unsigned)session->plan->sensors[sensor_index].device_profile->assign_activate_dc,
-                    (unsigned)session->plan->sensors[sensor_index].device_profile->assign_activate_sm);
             if (session->plan->sensors[sensor_index].device_profile->assign_activate_dc != 0U) {
                 session->dc_required = true;
                 break;
