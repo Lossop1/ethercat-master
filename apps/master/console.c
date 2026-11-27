@@ -272,6 +272,11 @@ void emaster_master_console_result(const emaster_session_plan_t *plan,
      * 没有 DC 的会话（纯传感器、SM 同步）里 Sync0 根本没启动，汇总行不该写成"失败"：
      * "未配置"与"失败"对现场是两件事，前者不需要查。
      */
+    /* 没有轴就没有安全输出可发：这与"发了但失败"是两件事。 */
+    const char *safe_output_text =
+        plan->axis_count == 0U
+            ? emaster_text(EMASTER_TEXT_CONTROL_SESSION_NOT_CONFIGURED)
+            : result_text(report->safe_output_sent);
     const char *sync0_text = report->dc_required
                                  ? result_text(report->sync0_disabled)
                                  : emaster_text(EMASTER_TEXT_CONTROL_SESSION_NOT_CONFIGURED);
@@ -284,7 +289,7 @@ void emaster_master_console_result(const emaster_session_plan_t *plan,
                                          : result_text(report->motion_completed),
             (unsigned int)report->expected_wkc, report->actual_wkc,
             (unsigned long long)report->cycle_count, stop_source_text(report),
-            result_text(report->safe_output_sent), stop_confirmation_text(report),
+            safe_output_text, stop_confirmation_text(report),
             sync0_text, result_text(report->restore_init_succeeded));
     /*
      * 分类行紧跟在汇总行后面：汇总行给的是"走到哪一步"，这一行给的是"出了什么事"。
