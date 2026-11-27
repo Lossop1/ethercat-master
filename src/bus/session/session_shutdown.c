@@ -200,6 +200,8 @@ static void disable_sync0(emaster_soem_session_t *session)
         }
     }
     /* 传感器也在同一个 DC 域里：只关轴会把传感器的 Sync0 留在运行状态。 */
+    size_t sensor_index;
+
     for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
         if (session->sensors[sensor_index].dc_configured) {
             ecx_dcsync0(&session->context, session->sensors[sensor_index].position, FALSE, 0U, 0);
