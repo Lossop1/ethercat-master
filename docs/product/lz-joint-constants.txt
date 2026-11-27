@@ -227,3 +227,6 @@ Revision 0x1018:03 = 1
        bit4 通信、bit5 402 标准错误、bit6 保留、bit7 厂商定义。
 [手册] 例：0x00000001 = INVALID_STATE（厂商自定义）；0x00000040 = MOTOR_FAILED；
        0x00000100 = ENCODER_FAILED；0x00000200 = CONTROLLER_FAILED。
+[ESI] 2026-11-27 核对 ECAT_CIA402_8.1.50_mit.xml：6072/6073/6075/6076 的
+      Name 只有 "Max torque/Max current/Motor rated current/Motor rated torque"，
+      **Desc 为空、无单位**。单位只能取 CANopen 补充手册的转换因子表。
