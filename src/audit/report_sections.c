@@ -1608,12 +1608,26 @@ bool emaster_run_report_write(FILE *stream,
      * JavaScript 里丢精度；没加载过配置时为 null，不拿 0 冒充。不升版的话，旧读者
      * 会把"没有这一列"读成"配置没变"。
      */
-    REQUIRE_WRITE(fputs("{\"schema_version\":29,\"binary_version\":", stream) != EOF);
     /*
-     * 26：新增通信缺口坐标与恢复后 AL 状态。缺口期间没有从站数据，能回答"驱动器\n     * 在这段缺口里是否掉出 OP"的只有恢复后那次读；不记它，报告只能证明主站丢过帧。\n     *\n     * 25：报告新增 binary_version。配置指纹能回答"哪份配置"，回答不了"哪版二进制"；
-     * 复现一个问题时这两样都要。版本号来自构建时的 PROJECT_VERSION，没打标签时是
-     * 工程版本号，仍能把两份报告分成不同批次。
+     * 版本演进（只记"为什么必须升版"，字段清单看各段自己）：
+     *
+     * 25：binary_version。配置指纹能回答"哪份配置"，回答不了"哪版二进制"；
+     * 复现一个问题时这两样都要。
+     *
+     * 26：通信缺口坐标与恢复后 AL 状态。缺口期间没有从站数据，能回答"驱动器在这段
+     * 缺口里是否掉出 OP"的只有恢复后那次读。
+     *
+     * 27：运行记录路径 recording_path。报告与记录文件由两个进程各自命名，靠时间戳
+     * 对是脆的；没有记录器时为 null，不拿空串冒充文件名。
+     *
+     * 28：传感器段 sensors[]。只读从站的身份、输入字节与 DC 状态不进这一节，配错
+     * 位置或长度就只剩一句 BUS_TOPOLOGY 泛化文案。
+     *
+     * 29：传感器段新增 payload_timestamp_offset / stale_sample_count。设备可能连续
+     * 两次交换给出同一个样本（厂商文档明确提示）；没有这两列，报告分不清"1 kHz 全
+     * 是新样本"与"一半是重复值"。
      */
+    REQUIRE_WRITE(fputs("{\"schema_version\":29,\"binary_version\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, EMASTER_VERSION));
     REQUIRE_WRITE(fputs(",\"generated_at_utc\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, generated_at_utc));
