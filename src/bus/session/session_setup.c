@@ -614,7 +614,8 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
         if (!sensor_result->process_map_match) {
             fprintf(stderr,
                     "传感器 %s（位置 %u）过程数据长度不符：配置输入 %u 字节 / 输出 %u 字节，"
-                    "实际输入 %u / 输出 %u；SM2 起=0x%04X 长=%u，SM3 起=0x%04X 长=%u\n",
+                    "实际输入 %u / 输出 %u；SM2 起=0x%04X 长=%u，SM3 起=0x%04X 长=%u；"
+                    "Ibits=%u Obits=%u\n",
                     sensor->topology_sensor->sensor_id, (unsigned)sensor_position,
                     (unsigned)sensor->pdo_set->tx_pdo_bytes,
                     (unsigned)sensor->pdo_set->rx_pdo_bytes, (unsigned)sensor_slave->Ibytes,
@@ -622,7 +623,8 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                     (unsigned)sensor_slave->SM[2].StartAddr,
                     (unsigned)sensor_slave->SM[2].SMlength,
                     (unsigned)sensor_slave->SM[3].StartAddr,
-                    (unsigned)sensor_slave->SM[3].SMlength);
+                    (unsigned)sensor_slave->SM[3].SMlength,
+                    (unsigned)sensor_slave->Ibits, (unsigned)sensor_slave->Obits);
             status = EMASTER_CONTROL_SESSION_PROCESS_MAP_FAILED;
             return status;
         }
