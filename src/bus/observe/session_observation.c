@@ -226,6 +226,15 @@ bool emaster_soem_session_observation_open(emaster_soem_session_t *session)
                         (unsigned)axis_count, (unsigned)EMASTER_OBSERVATION_RING_CAPACITY);
                 (void)fflush(stdout);
             }
+            else
+            {
+                /*
+                 * 建不起来不影响控制，但必须留痕：否则客户端连不上时，现场只能
+                 * 猜是路径错、权限错还是没有通道。
+                 */
+                fprintf(stderr, "观测通道未建立：%s 绑定失败（控制不受影响）\n",
+                        socket_path);
+            }
         }
     }
     return true;
