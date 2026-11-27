@@ -536,6 +536,16 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
 
         session->context.slavelist[sensor_position].CoEdetails &= (uint8_t)~ECT_COEDET_SDOCA;
         /*
+         * 让 SOEM 用 SII 而不是 CoE 读这台传感器的过程数据映射。
+         *
+         * 现场（HI15）：从站 CoE 的 0x1C12/0x1C13 指向与 ESI 相反且拒写，
+         * 而厂商 IgH 例程（不加载 ESI、用 SII）方向正确 —— 说明 SII 里是对的。
+         * 清掉 CoE 位只影响"映射从哪读"，不改从站配置；写失败时下面的长度核对
+         * 会给出明确差异。
+         */
+        session->context.slavelist[sensor_position].mbx_proto &=
+            (uint16_t)~ECT_MBXPROT_COE;
+        /*
          * 用 ESI 声明的分配纠正从站的 PDO 分配表。
          *
          * 现场（HI15）：从站 CoE 里 0x1C12/0x1C13 的指向与 ESI、数据表、厂商例程都相反，
