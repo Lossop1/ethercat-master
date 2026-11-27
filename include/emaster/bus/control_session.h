@@ -713,6 +713,15 @@ typedef struct
     bool sync0_active;
     uint32_t observed_cycle_ns;
     uint16_t observed_assign_activate;
+    /*
+     * 载荷里的时标字段（按 PDO 映射里的名字找到的，例如 system_time）。
+     * -1 表示这套映射里没有可用的时标 —— 那时无法判断"这拍有没有新样本"。
+     */
+    int16_t payload_timestamp_offset;
+    uint32_t last_payload_timestamp;
+    bool has_payload_timestamp;
+    /* 连续两拍时标相同的次数：样本没更新，但数据看起来是"有效"的。 */
+    uint64_t stale_sample_count;
 } emaster_control_session_sensor_result_t;
 
 /*

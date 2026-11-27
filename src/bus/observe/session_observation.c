@@ -469,7 +469,7 @@ void emaster_soem_session_observation_publish(emaster_soem_session_t *session,
         for (sensor_index = 0U;
              sensor_index < session->plan->sensor_count &&
              sensor_index < EMASTER_OBSERVATION_WIRE_MAX_SENSORS; ++sensor_index) {
-            const emaster_control_session_sensor_result_t *result =
+            emaster_control_session_sensor_result_t *result =
                 &session->sensors[sensor_index];
             emaster_observation_wire_sensor_t *entry = &sample->sensors[sensor_index];
 
@@ -483,6 +483,35 @@ void emaster_soem_session_observation_publish(emaster_soem_session_t *session,
                        (size_t)result->input_bytes);
                 entry->bytes = (uint16_t)result->input_bytes;
                 entry->flags = EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_VALID;
+                /*
+                 * 新鲜度：设备可能连续两次交换给出同一个样本（厂商文档明确写过）。
+                 * 时标没变就标 STALE，并在报告里计数——"看起来是 1 kHz、其实一半
+                 * 是重复值"这种情况，只有这个标志能让消费端看出来。
+                 */
+                if (result->payload_timestamp_offset >= 0 &&
+                    (size_t)result->payload_timestamp_offset + 4U <= entry->bytes) {
+                    const uint8_t *timestamp_bytes =
+                        entry->payload + (size_t)result->payload_timestamp_offset;
+                    const uint32_t timestamp =
+                        (uint32_t)timestamp_bytes[0] |
+                        ((uint32_t)timestamp_bytes[1] << 8U) |
+                        ((uint32_t)timestamp_bytes[2] << 16U) |
+                        ((uint32_t)timestamp_bytes[3] << 24U);
+
+                    if (result->has_payload_timestamp &&
+                        timestamp == result->last_payload_timestamp) {
+                        entry->flags |= EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_STALE;
+                        if (result->stale_sample_count != UINT64_MAX) {
+                            ++result->stale_sample_count;
+                        }
+                        if (sensor_index < session->report->sensor_count) {
+                            session->report->sensors[sensor_index].stale_sample_count =
+                                result->stale_sample_count;
+                        }
+                    }
+                    result->last_payload_timestamp = timestamp;
+                    result->has_payload_timestamp = true;
+                }
             }
             sample->sensor_count = (uint16_t)(sensor_index + 1U);
         }

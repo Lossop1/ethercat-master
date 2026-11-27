@@ -1608,7 +1608,7 @@ bool emaster_run_report_write(FILE *stream,
      * JavaScript 里丢精度；没加载过配置时为 null，不拿 0 冒充。不升版的话，旧读者
      * 会把"没有这一列"读成"配置没变"。
      */
-    REQUIRE_WRITE(fputs("{\"schema_version\":28,\"binary_version\":", stream) != EOF);
+    REQUIRE_WRITE(fputs("{\"schema_version\":29,\"binary_version\":", stream) != EOF);
     /*
      * 26：新增通信缺口坐标与恢复后 AL 状态。缺口期间没有从站数据，能回答"驱动器\n     * 在这段缺口里是否掉出 OP"的只有恢复后那次读；不记它，报告只能证明主站丢过帧。\n     *\n     * 25：报告新增 binary_version。配置指纹能回答"哪份配置"，回答不了"哪版二进制"；
      * 复现一个问题时这两样都要。版本号来自构建时的 PROJECT_VERSION，没打标签时是
@@ -1638,7 +1638,9 @@ bool emaster_run_report_write(FILE *stream,
                               "\"position\":%u,\"identity_match\":%s,\"process_map_match\":%s,"
                               "\"input_bytes\":%u,\"input_offset_bytes\":%zu,\"dc_configured\":%s,"
                               "\"sync0_active\":%s,\"observed_cycle_ns\":%u,"
-                              "\"observed_assign_activate\":%u",
+                              "\"observed_assign_activate\":%u,"
+                              "\"payload_timestamp_offset\":%d,"
+                              "\"stale_sample_count\":%llu",
                               (unsigned)sensor->position,
                               sensor->identity_match ? "true" : "false",
                               sensor->process_map_match ? "true" : "false",
@@ -1646,7 +1648,9 @@ bool emaster_run_report_write(FILE *stream,
                               sensor->dc_configured ? "true" : "false",
                               sensor->sync0_active ? "true" : "false",
                               (unsigned)sensor->observed_cycle_ns,
-                              (unsigned)sensor->observed_assign_activate) > 0);
+                              (unsigned)sensor->observed_assign_activate,
+                              (int)sensor->payload_timestamp_offset,
+                              (unsigned long long)sensor->stale_sample_count) > 0);
         REQUIRE_WRITE(fputs("}", stream) != EOF);
     }
     REQUIRE_WRITE(fputs("]", stream) != EOF);

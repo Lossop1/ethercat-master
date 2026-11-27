@@ -650,6 +650,39 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
             return status;
         }
         sensor_result->input_bytes = sensor_slave->Ibytes;
+        /*
+         * 从 PDO 映射里按名字找时标字段，算出它在载荷里的字节偏移。
+         *
+         * 为什么按名字而不是配置项：名字本来就来自 ESI，换一台带时标的传感器
+         * 不用改任何配置就能识别；没有这个字段时偏移记 -1，主站不会假装能判新鲜度。
+         */
+        sensor_result->payload_timestamp_offset = -1;
+        {
+            size_t mapping_index;
+
+            for (mapping_index = 0U; mapping_index < sensor->pdo_set->tx_mapping_count;
+                 ++mapping_index) {
+                const emaster_pdo_mapping_profile_t *mapping =
+                    &sensor->pdo_set->tx_mappings[mapping_index];
+                size_t entry_index;
+                uint32_t bit_offset = 0U;
+
+                for (entry_index = 0U; entry_index < mapping->entry_count; ++entry_index) {
+                    const emaster_pdo_entry_t *entry = &mapping->entries[entry_index];
+
+                    if (entry->name != NULL && strcmp(entry->name, "system_time") == 0 &&
+                        entry->bit_length == 32U && (bit_offset % 8U) == 0U) {
+                        sensor_result->payload_timestamp_offset =
+                            (int16_t)(bit_offset / 8U);
+                        break;
+                    }
+                    bit_offset += entry->bit_length;
+                }
+                if (sensor_result->payload_timestamp_offset >= 0) {
+                    break;
+                }
+            }
+        }
         sensor_result->process_map_match =
             sensor_slave->Ibytes == sensor->pdo_set->tx_pdo_bytes &&
             sensor_slave->Obytes == sensor->pdo_set->rx_pdo_bytes &&
