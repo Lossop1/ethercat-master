@@ -184,8 +184,9 @@ def _slow_read_sensors(handle):
 
 SLOW_FIELD_TABLE = {
     "current": {"object": "0x6078", "raw_unit": "count", "unit": "A",
-                 "scale": None, "status": "unconfirmed",
-                 "note": "每计数=0.1%×0x6075额定电流；按10 A额定应为0.01 A/计数，但官方文档单位自相矛盾"},
+                 "scale": 0.01, "status": "confirmed",
+                 "note": "每计数=0.1%×0x6075额定。推导：6075=10000×1/1000=10 A → 0.001×10=0.01 A；"
+                         "交叉核对 6073 默认 6000×0.01=60 A，与厂商消息“默认 60 A iq”一致"},
     "torque": {"object": "0x6077", "raw_unit": "count", "unit": "N·m",
                 "scale": None, "status": "unconfirmed",
                 "note": "每计数=0.001×0x6076额定转矩；转子侧还是输出侧官方文档矛盾，未确证"},
