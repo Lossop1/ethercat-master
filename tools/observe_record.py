@@ -27,9 +27,12 @@
 """
 import argparse
 import os
+import re
+import json
 import socket
 import struct
 import sys
+import threading
 import time
 
 FILE_MAGIC = b"ER"
@@ -109,7 +112,106 @@ def write_marker(deployment, path):
     os.replace(temporary, marker_path(deployment))
 
 
-def run(deployment, obs_socket, out_dir, flush_seconds):
+
+SLOW_SENSOR_FLAG_VALID = 0x0001
+SLOW_SENSOR_FLAG_STALE = 0x0002
+SLOW_SENSOR_FLAG_MISSING = 0x0004
+
+
+def _slow_status_fields(line):
+    """把 status 的答复拆成 {轴: {字段: 值}}。
+
+    只取监控关心的几个量；解析失败返回空 dict，让调用方跳过这一拍，
+    不写半条记录。
+    """
+    result = {}
+    for segment in line.split("|"):
+        if not re.match(r"^a\d+:", segment):
+            continue
+        name, _, body = segment.partition(":")
+        fields = {}
+        for item in body.split(","):
+            key, _, value = item.partition("=")
+            if key and value:
+                fields[key.strip()] = value.strip()
+        result[name] = fields
+    return result
+
+
+def _slow_read_status(cmd_socket):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as handle:
+        handle.settimeout(2.0)
+        handle.connect(cmd_socket)
+        send_line(handle, "status")
+        return recv_line(handle).decode("ascii", "replace")
+
+
+def _slow_read_sensors(obs_socket):
+    """读一次 SENSOR；返回 [{position, flags, values}]，失败返回 []。"""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as handle:
+        handle.settimeout(2.0)
+        handle.connect(obs_socket)
+        send_line(handle, "SENSOR")
+        header = recv_exactly(handle, 56)
+        if len(header) < 56:
+            return []
+        count = struct.unpack_from("<H", header, 6)[0]
+        sensors = []
+        for _ in range(count):
+            entry = recv_exactly(handle, 8)
+            if len(entry) < 8:
+                break
+            position, flags, nbytes, _reserved = struct.unpack("<HHHH", entry)
+            payload = recv_exactly(handle, nbytes) if nbytes else b""
+            values = None
+            if nbytes >= 48:
+                floats = struct.unpack_from("<11f", payload, 0)
+                stamp = struct.unpack_from("<I", payload, 44)[0]
+                values = {
+                    "acc": [round(floats[0], 6), round(floats[1], 6), round(floats[2], 6)],
+                    "gyr": [round(floats[3], 6), round(floats[4], 6), round(floats[5], 6)],
+                    "quat": [round(floats[6], 6), round(floats[7], 6),
+                             round(floats[8], 6), round(floats[9], 6)],
+                    "temperature": round(floats[10], 2),
+                    "system_time_ms": stamp,
+                }
+            sensors.append({"position": position, "flags": flags, "values": values})
+        return sensors
+
+
+def slow_loop(cmd_socket, obs_socket, path, hz, stop_event):
+    """低频记录：电流/电压/温度与 IMU 数值。
+
+    为什么不在 1 kHz 帧里做：这些量本来就来自慢速 SDO 与设备自己的采样，
+    拉进实时帧既不增加信息量，又会让帧格式为设备差异反复升版。
+    监控要的是"信息齐全且事后可查"，10–50 Hz 的旁路文件足够。
+    """
+    period = 1.0 / hz
+    with open(path, "w", encoding="utf-8") as out:
+        while not stop_event.is_set():
+            started = time.monotonic()
+            record = {"t_unix_ns": time.time_ns()}
+            try:
+                status = _slow_read_status(cmd_socket)
+                axes = _slow_status_fields(status)
+                if axes:
+                    record["axes"] = axes
+            except OSError:
+                pass
+            try:
+                sensors = _slow_read_sensors(obs_socket)
+                if sensors:
+                    record["sensors"] = sensors
+            except OSError:
+                pass
+            if len(record) > 1:
+                out.write(json.dumps(record, ensure_ascii=False) + "\n")
+                out.flush()
+            elapsed = time.monotonic() - started
+            stop_event.wait(max(0.0, period - elapsed))
+
+
+def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
     cmd_socket = default_cmd_socket(deployment)
     os.makedirs(out_dir, exist_ok=True)
     started_unix = time.time_ns()
@@ -147,6 +249,17 @@ def run(deployment, obs_socket, out_dir, flush_seconds):
     out.write(b"\0" * FILE_HEADER.size)
     write_marker(deployment, os.path.abspath(path))
 
+    slow_path = path + ".slow.jsonl"
+    slow_stop = threading.Event()
+    slow_thread = None
+    if slow_hz > 0:
+        slow_thread = threading.Thread(
+            target=slow_loop,
+            args=(cmd_socket, obs_socket, slow_path, slow_hz, slow_stop),
+            daemon=True,
+        )
+        slow_thread.start()
+
     try:
         while True:
             send_line(sock, f"DUMP {next_index} 256")
@@ -176,6 +289,9 @@ def run(deployment, obs_socket, out_dir, flush_seconds):
         pass
     finally:
         sock.close()
+        slow_stop.set()
+        if slow_thread is not None:
+            slow_thread.join(timeout=2.0)
 
     # 主站正常退出会删掉命令套接字；套接字还在说明进程没按正常路径收尾。
     clean = not os.path.exists(cmd_socket)
@@ -228,6 +344,12 @@ def main():
     parser.add_argument("--out-dir", default="runtime/recordings", help="记录目录")
     parser.add_argument("--flush-seconds", type=float, default=1.0,
                         help="多久刷一次盘；崩溃最多丢这么久")
+    parser.add_argument(
+        "--slow-hz",
+        type=float,
+        default=10.0,
+        help="慢速监控采样频率（电流/电压/温度 + IMU），0 关闭；默认 10 Hz",
+    )
     parser.add_argument("--inspect", metavar="FILE", help="只读检查一个记录文件")
     args = parser.parse_args()
 
@@ -237,7 +359,7 @@ def main():
         parser.error("给 --deployment 或 --obs-socket")
     deployment = args.deployment or "default"
     obs_socket = args.obs_socket or default_obs_socket(deployment)
-    run(deployment, obs_socket, args.out_dir, args.flush_seconds)
+    run(deployment, obs_socket, args.out_dir, args.flush_seconds, args.slow_hz)
 
 
 if __name__ == "__main__":
