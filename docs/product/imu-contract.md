@@ -225,6 +225,22 @@ python3 tools/gen/emaster_config.py build
 | IMU | `SENSOR` kind=3、count=1、48 字节、acc 模长 ≈ 9.81 |
 | 停机 | `rc=0`、停用确认=通过、Sync0 关闭=通过、错误分类=NONE |
 
+## 3.11 DC 与电机解耦（2026-11-27）
+
+设备目录新增 `assign_activate_sm/dc`（来自 ESI）。DC 的启用条件改为“有轴启用 DC **或**
+任一台传感器自己声明了 `AssignActivate`”，不再要求必须存在 DC 轴。
+
+| 场景 | 同步参数来源 | 实测 |
+| --- | --- | --- |
+| 只有 IMU | 传感器自己的 `#x300` + 部署周期，`shift=0` | `dc.required/configured/startup_stable=true`、传感器 `dc_configured=true`、回读周期 1000000 ns、激活 `0x0300`(768)、`Sync0关闭=通过` |
+| 有轴 + IMU | 全网一个 Sync0：借用第一个 DC 轴的周期与时相 | 3 轴 + IMU：WKC 12/12、`Sync0关闭=通过` |
+
+传感器不支持 DC（`assign_activate_dc=0` 或 `supports_distributed_clocks=false`）时**不再拒绝启动**：
+退 SM 同步，终端打印“按 SM 同步运行”，报告 `dc_required=false` 如实反映精度降级。
+
+顺带修掉两处显示错误：报告里的传感器副本原来在 DC 之前复制（`dc_configured` 永远是 false）；
+停机只关轴的 Sync0（传感器留在运行状态，汇总报 `Sync0关闭=失败`）。
+
 ## 3.8 已知异常（2026-11-27，待解）
 
 SOEM 在本机把该从站映射成 **输入 4 字节 / 输出 48 字节**，与 ESI、数据表、厂商例程都相反：
