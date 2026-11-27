@@ -710,9 +710,10 @@ int main(int argc, char **argv) {
     }
     axis_capacity = deployment->topology->slave_count;
     sensor_capacity = deployment->topology->sensor_count;
-    plan_axes = calloc(axis_capacity, sizeof(*plan_axes));
+    /* 0 轴时 calloc(0) 可能返回 NULL，被会话当成参数错误；至少分配 1 个元素。 */
+    plan_axes = calloc(axis_capacity > 0U ? axis_capacity : 1U, sizeof(*plan_axes));
     plan_sensors = calloc(sensor_capacity > 0U ? sensor_capacity : 1U, sizeof(*plan_sensors));
-    results = calloc(axis_capacity, sizeof(*results));
+    results = calloc(axis_capacity > 0U ? axis_capacity : 1U, sizeof(*results));
     if (plan_axes == NULL || plan_sensors == NULL || results == NULL) {
         free(plan_axes);
         free(plan_sensors);
