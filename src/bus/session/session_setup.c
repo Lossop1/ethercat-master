@@ -528,8 +528,45 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
      * 这只改主站的读取方式，不动从站配置；轴不受影响（它们本来也不依赖这条）。
      */
     for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
-        const uint16_t sensor_position = session->plan->sensors[sensor_index].position;
+        const emaster_session_sensor_plan_t *sensor = &session->plan->sensors[sensor_index];
+        const uint16_t sensor_position = sensor->position;
+        emaster_soem_sdo_reader_context_t sdo;
+        uint16_t rx_index = 0U;
+        uint16_t tx_index = 0U;
+
         session->context.slavelist[sensor_position].CoEdetails &= (uint8_t)~ECT_COEDET_SDOCA;
+        /*
+         * 用 ESI 声明的分配纠正从站的 PDO 分配表。
+         *
+         * 现场（HI15）：从站 CoE 里 0x1C12/0x1C13 的指向与 ESI、数据表、厂商例程都相反，
+         * SOEM 按从站自报分配映射，于是 48 字节被当输出。设备声明 PdoAssign=false，
+         * 但实测这一族对象可写；写失败时保持原样，仍走后面的长度核对并给出明确报错。
+         */
+        if (sensor->pdo_set->rx_mapping_count > 0U &&
+            sensor->pdo_set->tx_mapping_count > 0U) {
+            rx_index = sensor->pdo_set->rx_mappings[0].index;
+            tx_index = sensor->pdo_set->tx_mappings[0].index;
+        }
+        if (rx_index != 0U && tx_index != 0U) {
+            emaster_soem_sdo_context_init(&sdo, &session->context, sensor_position,
+                                          &session->report->audit,
+                                          EMASTER_AUDIT_PHASE_PREOP_CONFIGURATION,
+                                          session->exchange);
+            (void)emaster_soem_write_u16(&sdo, UINT16_C(0x1C12), UINT8_C(0), UINT16_C(0));
+            (void)emaster_soem_write_u16(&sdo, UINT16_C(0x1C13), UINT8_C(0), UINT16_C(0));
+            if (emaster_soem_write_u16(&sdo, UINT16_C(0x1C12), UINT8_C(1), rx_index) &&
+                emaster_soem_write_u16(&sdo, UINT16_C(0x1C13), UINT8_C(1), tx_index) &&
+                emaster_soem_write_u16(&sdo, UINT16_C(0x1C12), UINT8_C(0), UINT16_C(1)) &&
+                emaster_soem_write_u16(&sdo, UINT16_C(0x1C13), UINT8_C(0), UINT16_C(1))) {
+                fprintf(stdout, "传感器 %s：已按设备档纠正 PDO 分配（0x%04X/0x%04X）\n",
+                        sensor->topology_sensor->sensor_id, (unsigned)rx_index,
+                        (unsigned)tx_index);
+            } else {
+                fprintf(stderr,
+                        "传感器 %s：PDO 分配纠正失败，按从站自报分配继续（后续长度核对会报差异）\n",
+                        sensor->topology_sensor->sensor_id);
+            }
+        }
     }
     io_map_size = ecx_config_map_group(&session->context, session->io_map, 0U);
     if (io_map_size <= 0 || (size_t)io_map_size > io_map_capacity) {
