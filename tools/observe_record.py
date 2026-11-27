@@ -146,11 +146,13 @@ def _slow_read_status(cmd_socket):
         return recv_line(handle).decode("ascii", "replace")
 
 
-def _slow_read_sensors(obs_socket):
-    """读一次 SENSOR；返回 [{position, flags, values}]，失败返回 []。"""
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as handle:
-        handle.settimeout(2.0)
-        handle.connect(obs_socket)
+def _slow_read_sensors(handle):
+    """在同一条观测连接上读一次 SENSOR；返回 [{position, flags, values}]。
+
+    为什么复用连接而不是另开一条：观测服务器一条连接只服务一个请求循环，
+    开第二条会把主连接挤掉（实测记录器拿到 0 帧）。DUMP 与 SENSOR 必须交替发。
+    """
+    if True:
         send_line(handle, "SENSOR")
         header = recv_exactly(handle, 56)
         if len(header) < 56:
@@ -177,38 +179,6 @@ def _slow_read_sensors(obs_socket):
                 }
             sensors.append({"position": position, "flags": flags, "values": values})
         return sensors
-
-
-def slow_loop(cmd_socket, obs_socket, path, hz, stop_event):
-    """低频记录：电流/电压/温度与 IMU 数值。
-
-    为什么不在 1 kHz 帧里做：这些量本来就来自慢速 SDO 与设备自己的采样，
-    拉进实时帧既不增加信息量，又会让帧格式为设备差异反复升版。
-    监控要的是"信息齐全且事后可查"，10–50 Hz 的旁路文件足够。
-    """
-    period = 1.0 / hz
-    with open(path, "w", encoding="utf-8") as out:
-        while not stop_event.is_set():
-            started = time.monotonic()
-            record = {"t_unix_ns": time.time_ns()}
-            try:
-                status = _slow_read_status(cmd_socket)
-                axes = _slow_status_fields(status)
-                if axes:
-                    record["axes"] = axes
-            except OSError:
-                pass
-            try:
-                sensors = _slow_read_sensors(obs_socket)
-                if sensors:
-                    record["sensors"] = sensors
-            except OSError:
-                pass
-            if len(record) > 1:
-                out.write(json.dumps(record, ensure_ascii=False) + "\n")
-                out.flush()
-            elapsed = time.monotonic() - started
-            stop_event.wait(max(0.0, period - elapsed))
 
 
 def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
@@ -250,15 +220,9 @@ def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
     write_marker(deployment, os.path.abspath(path))
 
     slow_path = path + ".slow.jsonl"
-    slow_stop = threading.Event()
-    slow_thread = None
-    if slow_hz > 0:
-        slow_thread = threading.Thread(
-            target=slow_loop,
-            args=(cmd_socket, obs_socket, slow_path, slow_hz, slow_stop),
-            daemon=True,
-        )
-        slow_thread.start()
+    slow_file = open(slow_path, "w", encoding="utf-8") if slow_hz > 0 else None
+    slow_period = 1.0 / slow_hz if slow_hz > 0 else 0.0
+    next_slow = time.monotonic()
 
     try:
         while True:
@@ -281,6 +245,24 @@ def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
                 out.write(frame)
             frame_count += count
             next_index = first_index + count
+            if slow_file is not None and time.monotonic() >= next_slow:
+                next_slow = time.monotonic() + slow_period
+                record = {"t_unix_ns": time.time_ns()}
+                try:
+                    axes = _slow_status_fields(_slow_read_status(cmd_socket))
+                    if axes:
+                        record["axes"] = axes
+                except OSError:
+                    pass
+                try:
+                    sensors = _slow_read_sensors(sock)
+                    if sensors:
+                        record["sensors"] = sensors
+                except OSError:
+                    pass
+                if len(record) > 1:
+                    slow_file.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    slow_file.flush()
             if time.monotonic() - last_flush >= flush_seconds:
                 out.flush()
                 os.fsync(out.fileno())
@@ -289,9 +271,8 @@ def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
         pass
     finally:
         sock.close()
-        slow_stop.set()
-        if slow_thread is not None:
-            slow_thread.join(timeout=2.0)
+        if slow_file is not None:
+            slow_file.close()
 
     # 主站正常退出会删掉命令套接字；套接字还在说明进程没按正常路径收尾。
     clean = not os.path.exists(cmd_socket)
