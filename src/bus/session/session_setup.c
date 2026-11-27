@@ -806,6 +806,22 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
             sensor_shift_ns = reference_profile != NULL
                                   ? reference_profile->sync0_shift_ns
                                   : 0U;
+            /*
+             * 有轴时按轴的配置（整环只有一个 Sync0），但若传感器自己声明的
+             * AssignActivate 与轴不同，要出声音：同一个 0x0300 在两家的含义
+             * 可能不同（SYNC1 用不用、看门狗位），静默采用会让传感器看似在跑、
+             * 实际不在同一时相上。
+             */
+            if (reference_profile != NULL &&
+                sensor->device_profile->assign_activate_dc != 0U &&
+                sensor->device_profile->assign_activate_dc != sensor_assign_activate) {
+                fprintf(stderr,
+                        "警告：传感器 %s 的 AssignActivate 是 0x%04X，与轴的 0x%04X 不同；"
+                        "本次按轴的配置，请确认该设备接受这组同步位\n",
+                        sensor->topology_sensor->sensor_id,
+                        (unsigned)sensor->device_profile->assign_activate_dc,
+                        (unsigned)sensor_assign_activate);
+            }
             if (!sensor->device_profile->supports_distributed_clocks ||
                 sensor_assign_activate == 0U) {
                 /*
