@@ -268,6 +268,13 @@ void emaster_master_console_result(const emaster_session_plan_t *plan,
                     (unsigned long long)axis->max_observed_following_error_counts);
         }
     }
+    /*
+     * 没有 DC 的会话（纯传感器、SM 同步）里 Sync0 根本没启动，汇总行不该写成"失败"：
+     * "未配置"与"失败"对现场是两件事，前者不需要查。
+     */
+    const char *sync0_text = report->dc_required
+                                 ? result_text(report->sync0_disabled)
+                                 : emaster_text(EMASTER_TEXT_CONTROL_SESSION_NOT_CONFIGURED);
     fprintf(stderr, emaster_text(EMASTER_TEXT_CONTROL_SESSION_SUMMARY_LINE),
             result_text(report->safe_op_reached), result_text(report->op_reached),
             result_text(report->all_axes_enabled_reached),
@@ -278,7 +285,7 @@ void emaster_master_console_result(const emaster_session_plan_t *plan,
             (unsigned int)report->expected_wkc, report->actual_wkc,
             (unsigned long long)report->cycle_count, stop_source_text(report),
             result_text(report->safe_output_sent), stop_confirmation_text(report),
-            result_text(report->sync0_disabled), result_text(report->restore_init_succeeded));
+            sync0_text, result_text(report->restore_init_succeeded));
     /*
      * 分类行紧跟在汇总行后面：汇总行给的是"走到哪一步"，这一行给的是"出了什么事"。
      * 两句都印，是因为它们答的问题不同——一次 WKC 不符在汇总行里只能看出"最后交换
