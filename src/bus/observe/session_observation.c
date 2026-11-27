@@ -198,7 +198,11 @@ bool emaster_soem_session_observation_open(emaster_soem_session_t *session)
         {
             axis_count = (uint16_t)EMASTER_OBSERVATION_MAX_AXES;
         }
-        if (axis_count > 0U &&
+        /*
+         * 观测通道按"有轴或有传感器"开：纯传感器会话同样需要它发布样本，
+         * 否则 SENSOR 动词没有承载通道。
+         */
+        if ((axis_count > 0U || session->plan->sensor_count > 0U) &&
             emaster_observation_socket_path(session->plan->deployment->deployment_id,
                                             socket_path, sizeof(socket_path)))
         {
