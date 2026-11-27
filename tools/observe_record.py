@@ -181,6 +181,60 @@ def _slow_read_sensors(handle):
         return sensors
 
 
+
+SLOW_FIELD_TABLE = {
+    "current": {"object": "0x6078", "raw_unit": "count", "unit": "A",
+                 "scale": None, "status": "unconfirmed",
+                 "note": "每计数=0.1%×0x6075额定电流；按10 A额定应为0.01 A/计数，但官方文档单位自相矛盾"},
+    "torque": {"object": "0x6077", "raw_unit": "count", "unit": "N·m",
+                "scale": None, "status": "unconfirmed",
+                "note": "每计数=0.001×0x6076额定转矩；转子侧还是输出侧官方文档矛盾，未确证"},
+    "bus_v": {"object": "0x6079", "raw_unit": "mV", "unit": "V",
+               "scale": 0.001, "status": "confirmed"},
+    "mosfet_t": {"object": "0x200B:02", "raw_unit": "0.1℃", "unit": "℃",
+                  "scale": 0.1, "status": "confirmed"},
+    "motor_t": {"object": "0x200B:01", "raw_unit": "0.1℃", "unit": "℃",
+                 "scale": 0.1, "status": "confirmed"},
+    "pos": {"object": "0x6064", "raw_unit": "count", "unit": "rad",
+             "scale": None, "status": "derived",
+             "note": "counts/608F=转子圈；输出侧再除以6091减速比"},
+    "vel": {"object": "0x606C", "raw_unit": "count/s", "unit": "rad/s",
+             "scale": None, "status": "derived",
+             "note": "同上，先转转子圈/秒再除减速比"},
+}
+
+
+def _slow_meta_line(deployment, slow_hz):
+    """慢速文件的第一行：声明每个字段的原值单位与换算规则。
+
+    记录里只存原值（原始计数），换算在读取端按这张表做。理由：单位还在变
+    （电流/力矩的官方口径尚未确证），把换算写死在记录里，规则一改旧数据就
+    再也解释不清；原值 + 表头则永远可重算。status=unconfirmed 的字段，
+    读取端不应擅自换算成物理量。
+    """
+    meta = {
+        "kind": "meta",
+        "schema": 1,
+        "deployment": deployment,
+        "slow_hz": slow_hz,
+        "record_kind": "sample",
+        "fields": SLOW_FIELD_TABLE,
+        "sensors": {
+            "payload_bytes": 48,
+            "decode": {
+                "acc": {"offset_bytes": 0, "count": 3, "unit": "m/s^2"},
+                "gyr": {"offset_bytes": 12, "count": 3, "unit": "rad/s"},
+                "quat": {"offset_bytes": 24, "count": 4, "order": "wxyz"},
+                "temperature": {"offset_bytes": 40, "unit": "℃"},
+                "system_time_ms": {"offset_bytes": 44, "unit": "ms",
+                                    "note": "设备本地毫秒计数，实测相对总线约-98 ppm，不能当同步时基"},
+            },
+            "flags": {"0x0001": "valid", "0x0002": "stale", "0x0004": "missing"},
+        },
+    }
+    return json.dumps(meta, ensure_ascii=False)
+
+
 def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
     cmd_socket = default_cmd_socket(deployment)
     os.makedirs(out_dir, exist_ok=True)
@@ -221,6 +275,9 @@ def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
 
     slow_path = path + ".slow.jsonl"
     slow_file = open(slow_path, "w", encoding="utf-8") if slow_hz > 0 else None
+    if slow_file is not None:
+        slow_file.write(_slow_meta_line(deployment, slow_hz) + "\n")
+        slow_file.flush()
     slow_period = 1.0 / slow_hz if slow_hz > 0 else 0.0
     next_slow = time.monotonic()
 
@@ -247,7 +304,7 @@ def run(deployment, obs_socket, out_dir, flush_seconds, slow_hz=10.0):
             next_index = first_index + count
             if slow_file is not None and time.monotonic() >= next_slow:
                 next_slow = time.monotonic() + slow_period
-                record = {"t_unix_ns": time.time_ns()}
+                record = {"kind": "sample", "t_unix_ns": time.time_ns()}
                 try:
                     axes = _slow_status_fields(_slow_read_status(cmd_socket))
                     if axes:
