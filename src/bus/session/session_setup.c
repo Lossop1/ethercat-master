@@ -676,13 +676,6 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
             return status;
         }
     }
-    /* 报告里的传感器数组有固定容量；超出部分不复制，数量按实际复制的报。 */
-    session->report->sensor_count = 0U;
-    for (sensor_index = 0U;
-         sensor_index < session->plan->sensor_count && sensor_index < 8U; ++sensor_index) {
-        session->report->sensors[sensor_index] = session->sensors[sensor_index];
-        session->report->sensor_count = sensor_index + 1U;
-    }
     session->process_map_ready = true;
     for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
         if (session->plan->axes[axis_index].operation_profile->sync_strategy ==
@@ -832,6 +825,8 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                         session->plan->cycle_ns, sensor_shift_ns);
             sensor_result->dc_configured = true;
             sensor_result->sync0_active = sensor_slave->DCactive != 0U;
+            /* 停机统一关闭 Sync0 的判据：传感器也是这一域里的从站。 */
+            session->sync0_started = true;
             if (!emaster_session_observer_read_dc_register(
                     &session->context, sensor_slave_position, ECT_REG_DCCYCLE0,
                     &sensor_cycle_value, (uint16_t)sizeof(sensor_cycle_value),
@@ -884,6 +879,17 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                 return status;
             }
         }
+    }
+
+    /*
+     * 报告里的传感器副本放在 DC 配置之后：之前在这里复制，dc_configured 永远是
+     * 配置前的值 false，报告与终端于是互相矛盾（终端说 Sync0 已启动，报告说没配）。
+     */
+    session->report->sensor_count = 0U;
+    for (sensor_index = 0U;
+         sensor_index < session->plan->sensor_count && sensor_index < 8U; ++sensor_index) {
+        session->report->sensors[sensor_index] = session->sensors[sensor_index];
+        session->report->sensor_count = sensor_index + 1U;
     }
 
     session->context.slavelist[0].state = EC_STATE_SAFE_OP;
