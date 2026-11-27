@@ -523,10 +523,10 @@ int main(int argc, char *argv[])
                alctl_wkc, (unsigned)(etohs(al_after) & 0x0fU), al_after_wkc,
                (unsigned)al_code, al_error_bit ? 1 : 0,
                gear_motor_text, gear_shaft_text, encoder_increments_text,
-               rated_current_text, max_current_text, rated_torque_text,
                encoder_revolutions_text, max_motor_speed_text, profile_velocity_text,
                profile_acceleration_text, profile_deceleration_text, statusword_text,
-               cia402_state, error_code_text, vendor_fault_text, vendor_ext_text);
+               cia402_state, error_code_text, vendor_fault_text, vendor_ext_text,
+               rated_current_text, max_current_text, rated_torque_text);
         /* 上面三个文本缓冲在打印前格式化。 */
     }
 
