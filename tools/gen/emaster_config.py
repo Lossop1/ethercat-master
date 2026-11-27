@@ -860,6 +860,57 @@ def _check_scan_identity(device: dict[str, Any], scanned: list[dict[str, str]]) 
             )
 
 
+def _filter_sensor_lines(scan_path: Path, config: Path, sensor_specs: list[str]) -> Path:
+    """把扫描输出里属于传感器的行去掉，返回过滤后的文件路径。
+
+    为什么需要：init-site 的 --from-scan 会把扫描到的每一台都当成轴来核对身份，
+    而环上现在可能既有轴也有传感器。传感器在拓扑里是单独一段，不该参与轴的台数
+    与身份核对——否则"3 轴 + 1 个 IMU"会被判成"4 台身份不一致"。
+    """
+    sensor_identities = set()
+    for spec in sensor_specs:
+        profile_id = spec.rpartition(":")[0] or spec
+        for device_file in (config / "devices").glob("*.json"):
+            try:
+                document = _read_json(device_file)
+            except (KeyError, ValueError):
+                continue
+            if document.get("profile_id") != profile_id:
+                continue
+            identity = document.get("identity", {})
+            sensor_identities.add(
+                (
+                    int(str(identity["vendor_id"]), 16),
+                    int(str(identity["product_code"]), 16),
+                    int(str(identity["revision"]), 16),
+                )
+            )
+    kept: list[str] = []
+    axis_count = 0
+    for raw in scan_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        if raw.startswith("slave="):
+            import re as _re
+
+            match = _re.match(r"slave=(\d+).*vendor=0x([0-9A-Fa-f]+) product=0x([0-9A-Fa-f]+) "
+                              r"revision=0x([0-9A-Fa-f]+)", raw)
+            if match is not None:
+                identity = (
+                    int(match.group(2), 16),
+                    int(match.group(3), 16),
+                    int(match.group(4), 16),
+                )
+                if identity in sensor_identities:
+                    continue
+            axis_count += 1
+        if raw.startswith("slaves="):
+            continue
+        kept.append(raw)
+    kept.insert(0, f"slaves={axis_count}")
+    filtered = scan_path.with_name(scan_path.stem + "-axes-only.txt")
+    filtered.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    return filtered
+
+
 def init_site(args: argparse.Namespace) -> int:
     config = Path(args.config)
     device = _find_device(config, args.device)
@@ -880,6 +931,8 @@ def init_site(args: argparse.Namespace) -> int:
     scanned: list[dict[str, str]] = []
     if args.from_scan:
         scan_path = Path(args.from_scan)
+        if getattr(args, "sensor", None):
+            scan_path = _filter_sensor_lines(scan_path, config, args.sensor)
         axis_count, scanned = _read_scan(scan_path)
         _check_scan_identity(device, scanned)
         with_serial = sum(1 for entry in scanned if _scan_serial(entry) is not None)
@@ -940,6 +993,41 @@ def init_site(args: argparse.Namespace) -> int:
             "字段语义见 config/README.md『运行方案』一节。"
         )
 
+    # 传感器：只声明"环上有这么一台只读从站"。位置缺省排在全部轴之后——
+    # 主站要求 DC 参考从站必须是轴，传感器接在环首会被拒绝启动。
+    sensor_entries: list[dict[str, object]] = []
+    known_profiles = set()
+    for device_file in (config / "devices").glob("*.json"):
+        try:
+            known_profiles.add(_read_json(device_file)["profile_id"])
+        except (KeyError, ValueError):
+            continue
+    for spec in getattr(args, "sensor", None) or []:
+        profile_id, _, position_text = spec.rpartition(":")
+        if not profile_id:
+            profile_id = position_text
+            position_text = ""
+        if profile_id not in known_profiles:
+            raise SystemExit(
+                f"传感器设备档不存在：{profile_id}。先对它的 ESI 跑 add-device。"
+            )
+        position = int(position_text) if position_text else axis_count + 1 + len(sensor_entries)
+        if position <= axis_count:
+            raise SystemExit(
+                f"传感器位置 {position} 与轴冲突：轴占 1..{axis_count}，传感器必须排在轴之后。"
+            )
+        if any(int(item["position"]) == position for item in sensor_entries):
+            raise SystemExit(f"传感器位置重复：{position}")
+        sensor_entries.append(
+            {
+                "position": position,
+                "sensor_id": f"sensor_{len(sensor_entries) + 1:02d}",
+                "profile_id": profile_id,
+                "serial_number": None,
+            }
+        )
+    sensor_entries.sort(key=lambda item: int(item["position"]))
+
     topology = {
         "schema_version": 1,
         "topology_id": topology_id,
@@ -955,6 +1043,8 @@ def init_site(args: argparse.Namespace) -> int:
             for position in range(1, axis_count + 1)
         ],
     }
+    if sensor_entries:
+        topology["sensors"] = sensor_entries
     operation = {
         "schema_version": 1,
         "operation_profile_id": operation_id,
@@ -1157,6 +1247,12 @@ def main() -> int:
         help="emaster-scan 的输出文件；给了就用它的台数和身份，不用 --slaves",
     )
     site.add_argument("--cycle-ns", type=int, default=DEFAULT_CYCLE_NS, help="周期，缺省 1 ms")
+    site.add_argument(
+        "--sensor",
+        action="append",
+        metavar="PROFILE_ID[:POSITION]",
+        help="声明一台只读传感器从站（设备档 profile_id，可带环上位置；缺省排在全部轴之后）。可重复。",
+    )
     site.add_argument("--mode", default="csp", help="运行模式，缺省 csp")
     site.add_argument("--pdo-set", help="用哪套 PDO 方案，缺省设备档的参照方案")
     site.add_argument(
