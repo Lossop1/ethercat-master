@@ -890,6 +890,13 @@ int main(int argc, char **argv) {
     }
     session_status = emaster_soem_control_session(&plan, results, axis_capacity,
                                                   &callbacks, &report);
+    /*
+     * 失败时把状态码打出来。此前只打一行"总线状态：SAFE-OP=失败…"，读者拿不到
+     * 是哪一步失败的；状态码与枚举名一一对应，能直接定位到代码里的返回点。
+     */
+    if (session_status != EMASTER_CONTROL_SESSION_OK) {
+        fprintf(stderr, "会话失败：状态码=%d\n", (int)session_status);
+    }
 
     /*
      * 先停通道再发报告：销毁停掉监听线程之后不会再有记录到达，所以那一份计数就是
