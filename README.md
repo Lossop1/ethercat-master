@@ -125,6 +125,8 @@ $EDITOR config/device_policies/<文件名>.json
 sudo build/apps/diagnose_slave/emaster-scan <网卡> > scan.txt
 
 # 5 生成拓扑、运行方案与部署。轴数、逐台身份与序列号都取自扫描
+#   环上有只读传感器（IMU 之类）时加 --sensor <设备档 ID>，可重复；
+#   位置缺省排在全部轴之后（主站要求 DC 参考从站是轴），扫描里的传感器行会自动滤掉
 python3 tools/gen/emaster_config.py init-site --device <设备档 ID> \
   --interface <网卡> --from-scan scan.txt
 
