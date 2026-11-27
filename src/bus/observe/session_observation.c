@@ -222,6 +222,9 @@ bool emaster_soem_session_observation_open(emaster_soem_session_t *session)
                 socket_path, session->observation_ring, &info);
             if (session->observation_server != NULL)
             {
+                /* 把"SENSOR 取哪份快照"接上；不接则 SENSOR 只回空样本。 */
+                emaster_observation_server_set_sensor_reader(
+                    session->observation_server, observation_read_sensor_sample, session);
                 fprintf(stdout, "观测通道已启动：%s（只读，%u 轴，%u 槽）\n", socket_path,
                         (unsigned)axis_count, (unsigned)EMASTER_OBSERVATION_RING_CAPACITY);
                 (void)fflush(stdout);
