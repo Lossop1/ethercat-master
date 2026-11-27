@@ -581,7 +581,11 @@ emaster_observation_server_create(const char *socket_path,
     emaster_observation_server_t *server;
     struct sockaddr_un addr;
 
-    if (socket_path == NULL || ring == NULL || info == NULL || info->axis_count == 0U ||
+    /*
+     * 允许 0 轴：纯传感器会话（只有 IMU）也要能建观测通道，样本走 SENSOR 消息。
+     * 轴帧此时只有 56 字节头，没有轴条目。
+     */
+    if (socket_path == NULL || ring == NULL || info == NULL ||
         info->axis_count > EMASTER_OBSERVATION_MAX_AXES)
     {
         return NULL;
