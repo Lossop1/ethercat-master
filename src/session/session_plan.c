@@ -203,7 +203,8 @@ emaster_session_plan_build(const emaster_deployment_config_t *deployment,
     {
         return fail_plan(result, NULL, 0U, EMASTER_SESSION_PLAN_INVALID_TOPOLOGY);
     }
-    if (deployment->operation_profile_count == 0U)
+    /* 没有轴的会话（纯传感器）不需要运行方案；有轴时它仍是必需项。 */
+    if (deployment->operation_profile_count == 0U && topology->slave_count > 0U)
     {
         return fail_plan(result, NULL, 0U, EMASTER_SESSION_PLAN_DISABLED);
     }
