@@ -536,7 +536,12 @@ def validate_topology(
     if not isinstance(slaves, list):
         check.errors.append(f"拓扑 {topology_id} 的 slaves 必须是数组")
         return
-    check.require(bool(slaves), f"拓扑 {topology_id} 不能为空")
+    # 空轴列表只允许在"有传感器"时出现：纯传感器会话是传感器自己的验证路径，
+    # 不是"一份没有从站的空拓扑"。
+    check.require(
+        bool(slaves) or bool(topology.get("sensors")),
+        f"拓扑 {topology_id} 既没有轴也没有传感器",
+    )
 
     positions: list[int] = []
     axis_ids: list[str] = []

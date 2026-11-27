@@ -76,6 +76,9 @@ def deployment_rows(deployments: list[dict[str, Any]]) -> list[tuple[str, str]]:
             (f"{base}.realtime_cpu_core", str(d["realtime_cpu_core"])),
             (f"{base}.realtime_required", "true" if d["realtime_required"] else "false"),
             (f"{base}.external_target_timeout_ms", str(d["external_target_timeout_ms"])),
+        # 没有轴的会话（纯传感器）没有运行方案可借周期，必须由部署直接给出。
+        # 0 表示"未声明"，有轴时仍以运行方案为准。
+        (f"{base}.cycle_ns", str(d.get("cycle_ns") or 0)),
             (f"{base}.external_target_max_offset_millidegrees",
              str(d["external_target_max_offset_millidegrees"])),
             (f"{base}.topology_id", d["topology"]),
@@ -278,6 +281,8 @@ def render(deployments: list[dict[str, Any]]) -> str:
     out += read_signed_field("realtime_cpu_core", "out->realtime_cpu_core")
     out += read_flag_field("realtime_required", "out->realtime_required")
     out += read_num_field("external_target_timeout_ms", "out->external_target_timeout_ms")
+    # 周期：没有轴的会话（纯传感器）用它；有轴时由运行方案决定。
+    out += read_num_field("cycle_ns", "out->cycle_ns")
     out += read_num_field("external_target_max_offset_millidegrees",
                           "out->external_target_max_offset_millidegrees")
     out += read_str_field("topology_id", "text")

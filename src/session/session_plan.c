@@ -428,6 +428,21 @@ emaster_session_plan_build(const emaster_deployment_config_t *deployment,
         sensor_storage[sensor_index].position = topology_sensor->position;
     }
 
+    /*
+     * 没有轴的会话（纯传感器）：周期没有运行方案可借，必须由部署直接给出。
+     * 这是"主站不与电机绑死"的关键一步 —— 只接传感器时也要能起一个合法会话。
+     */
+    if (topology->slave_count == 0U) {
+        if (deployment->cycle_ns == 0U) {
+            fprintf(stderr,
+                    "部署 %s 没有轴，也没有声明 cycle_ns；纯传感器会话必须给出周期\n",
+                    deployment->deployment_id);
+            return fail_plan(result, axis_storage, 0U,
+                             EMASTER_SESSION_PLAN_INVALID_TOPOLOGY);
+        }
+        cycle_ns = deployment->cycle_ns;
+    }
+
     result->status = EMASTER_SESSION_PLAN_READY;
     result->deployment = deployment;
     result->axes = axis_storage;

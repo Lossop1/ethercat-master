@@ -154,8 +154,13 @@ def topology_values(documents: list[dict[str, Any]]) -> list[dict[str, Any]]:
         seen.add(topology_id)
         status = required_string(document, "status", f"拓扑 {topology_id}")
         slaves = document.get("slaves")
-        if not isinstance(slaves, list) or not slaves:
-            raise ValueError(f"拓扑 {topology_id} 的 slaves 必须是非空数组")
+        if not isinstance(slaves, list):
+            raise ValueError(f"拓扑 {topology_id} 的 slaves 必须是数组")
+        if not slaves and not document.get("sensors"):
+            # 空轴列表只有在有传感器时才有意义：一份没有任何从站的拓扑没有用途。
+            raise ValueError(
+                f"拓扑 {topology_id} 既没有轴也没有传感器；至少要有一样"
+            )
 
         entries = []
         positions: set[int] = set()

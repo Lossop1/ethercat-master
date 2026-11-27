@@ -651,7 +651,8 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
      * 没有任何轴启用 DC 时，下面那段传感器 DC 配置整段不会执行，传感器会按 SM
      * 同步跑 —— 与关节差半拍，而且从报告里看不出来。宁可拒绝启动。
      */
-    if (session->plan->sensor_count > 0U && !session->dc_required) {
+    if (session->plan->sensor_count > 0U && session->plan->axis_count > 0U &&
+        !session->dc_required) {
         fprintf(stderr,
                 "配置了 %zu 台传感器，但没有任何轴启用 DC：传感器只能与关节同 DC 域，"
                 "拒绝启动\n",
