@@ -797,12 +797,16 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                 }
             }
             /*
-             * 有轴时借轴的参数（整环只有一个 Sync0，传感器不能与之不同拍）；
-             * 没有轴时用传感器自己声明的 AssignActivate，时相取 0。
+             * 周期与时相必须全网一致（借轴的）；**使能位优先用设备自己的**
+             * AssignActivate —— 同一个 0x0300 在不同厂商那里用不用 SYNC1、
+             * 看门狗位都可能不同，采用别人的位等于替设备做决定。
+             * 设备没声明（=0）时才退回轴的；两者不同则告警。
              */
-            sensor_assign_activate = reference_profile != NULL
-                                         ? (uint16_t)reference_profile->assign_activate
-                                         : sensor->device_profile->assign_activate_dc;
+            sensor_assign_activate = sensor->device_profile->assign_activate_dc != 0U
+                                         ? sensor->device_profile->assign_activate_dc
+                                         : (reference_profile != NULL
+                                                ? (uint16_t)reference_profile->assign_activate
+                                                : 0U);
             sensor_shift_ns = reference_profile != NULL
                                   ? reference_profile->sync0_shift_ns
                                   : 0U;
@@ -814,13 +818,14 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
              */
             if (reference_profile != NULL &&
                 sensor->device_profile->assign_activate_dc != 0U &&
-                sensor->device_profile->assign_activate_dc != sensor_assign_activate) {
+                sensor->device_profile->assign_activate_dc !=
+                    (uint16_t)reference_profile->assign_activate) {
                 fprintf(stderr,
                         "警告：传感器 %s 的 AssignActivate 是 0x%04X，与轴的 0x%04X 不同；"
-                        "本次按轴的配置，请确认该设备接受这组同步位\n",
+                        "本次用传感器自己的位，周期与时相仍跟轴\n",
                         sensor->topology_sensor->sensor_id,
                         (unsigned)sensor->device_profile->assign_activate_dc,
-                        (unsigned)sensor_assign_activate);
+                        (unsigned)(uint16_t)reference_profile->assign_activate);
             }
             if (!sensor->device_profile->supports_distributed_clocks ||
                 sensor_assign_activate == 0U) {
@@ -881,8 +886,16 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                     break;
                 }
             }
-            if (session->plan->axis_count > 0U && !reference_is_axis &&
-                session->plan->sensor_count > 0U) {
+            bool any_axis_dc = false;
+
+            for (check_index = 0U; check_index < session->plan->axis_count; ++check_index) {
+                if (session->plan->axes[check_index].operation_profile->sync_strategy ==
+                    EMASTER_SYNC_STRATEGY_DC) {
+                    any_axis_dc = true;
+                    break;
+                }
+            }
+            if (any_axis_dc && !reference_is_axis) {
                 fprintf(stderr,
                         "DC 参考从站是位置 %u 的传感器；请把轴排在传感器前面再接线，"
                         "参考从站必须是轴\n",
