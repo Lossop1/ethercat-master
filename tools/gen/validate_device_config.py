@@ -306,18 +306,9 @@ def validate_profile(check: Validation, profile: dict[str, Any]) -> bool:
         # 一个字都没有。缺省成"什么都支持"会把设备带进它不认的模式；缺省成"什么都不
         # 支持"会让每一份配置都跑不起来。两种都不是实话，所以不给缺省。
         modes = protocol.get("supported_modes")
-        # 传感器（测量设备）没有模式概念：空对象是正常状态，不得声明任何模式。
-        # 轴仍然要求非空 —— 那一份是"这台设备认哪几个 0x6060 取值"的声明。
-        role = protocol.get("role", "axis")
-        if role == "sensor":
-            check.require(
-                isinstance(modes, dict) and not modes,
-                f"设备 {profile_id} 是传感器，supported_modes 必须为空对象",
-            )
-            modes = None
         modes_valid = isinstance(modes, dict) and bool(modes)
         check.require(
-            modes_valid or role == "sensor",
+            modes_valid,
             f"设备 {profile_id} 的 supported_modes 必须是非空对象（模式名 → 0x6060 取值）；"
             "模式能力推不出来，必须由人声明",
         )

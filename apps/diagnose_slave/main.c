@@ -307,44 +307,6 @@ int main(int argc, char *argv[])
         }
 
         /*
-         * 传感器（例如 HI15 IMU）：0x6000 子项 1..12 是它的全部输出。
-         * 实现了这一族对象就读出来打印；普通驱动器没有它们，第一条读失败即跳过，
-         * 不额外增加过程数据静默。
-         */
-        {
-            uint32_t probe = 0U;
-
-            if (read_u32(&context, (uint16_t)index, UINT16_C(0x6000), UINT8_C(0x01),
-                         &probe)) {
-                float values[11];
-                uint32_t system_time = 0U;
-                bool all_read = true;
-                uint8_t subindex;
-
-                for (subindex = 1U; subindex <= 11U; ++subindex) {
-                    uint32_t raw = 0U;
-
-                    if (!read_u32(&context, (uint16_t)index, UINT16_C(0x6000), subindex,
-                                  &raw)) {
-                        all_read = false;
-                        break;
-                    }
-                    memcpy(&values[subindex - 1U], &raw, sizeof(float));
-                }
-                if (all_read &&
-                    read_u32(&context, (uint16_t)index, UINT16_C(0x6000), UINT8_C(0x0C),
-                             &system_time)) {
-                    printf("sensor=imu acc=(%.3f,%.3f,%.3f) m/s2 gyr=(%.4f,%.4f,%.4f) rad/s "
-                           "quat=(w%.4f,x%.4f,y%.4f,z%.4f) temp=%.2fC system_time_ms=%u\n",
-                           (double)values[0], (double)values[1], (double)values[2],
-                           (double)values[3], (double)values[4], (double)values[5],
-                           (double)values[6], (double)values[7], (double)values[8],
-                           (double)values[9], (double)values[10], (unsigned)system_time);
-                }
-            }
-        }
-
-        /*
          * CiA 402 层的两个读数，走邮箱（SDO）。
          *
          * **这才是"驱动器在不在使劲"的通道。** AL 状态是 ESC 那一层：它一旦掉到 INIT，

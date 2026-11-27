@@ -213,11 +213,6 @@ def supported_mode_values(document: dict[str, Any], profile_id: str) -> list[int
     每一份配置都跑不起来。两种都不是实话，所以不给缺省。
     """
     modes = document["protocol"].get("supported_modes")
-    # 传感器没有模式：空集合是正常状态，不是缺声明。
-    if document["protocol"].get("role") == "sensor":
-        if modes not in (None, {}):
-            raise ValueError(f"设备 {profile_id} 是传感器，但声明了模式 {modes}")
-        return []
     if not isinstance(modes, dict) or not modes:
         raise ValueError(
             f"设备 {profile_id} 的 protocol.supported_modes 必须是非空对象"
