@@ -199,7 +199,13 @@ emaster_session_plan_build(const emaster_deployment_config_t *deployment,
         return result->status;
     }
     topology = deployment->topology;
-    if (topology == NULL || topology->slaves == NULL || topology->slave_count == 0U)
+    /*
+     * 拓扑至少要有一台从站，但不要求是轴：纯传感器会话（只有 IMU）是合法配置。
+     * 轴列表为空时不得再解引用它。
+     */
+    if (topology == NULL ||
+        (topology->slave_count == 0U && topology->sensor_count == 0U) ||
+        (topology->slave_count > 0U && topology->slaves == NULL))
     {
         return fail_plan(result, NULL, 0U, EMASTER_SESSION_PLAN_INVALID_TOPOLOGY);
     }
