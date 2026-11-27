@@ -233,7 +233,7 @@ python3 tools/gen/emaster_config.py build
 | 场景 | 同步参数来源 | 实测 |
 | --- | --- | --- |
 | 只有 IMU | 传感器自己的 `#x300` + 部署周期，`shift=0` | `dc.required/configured/startup_stable=true`、传感器 `dc_configured=true`、回读周期 1000000 ns、激活 `0x0300`(768)、`Sync0关闭=通过` |
-| 有轴 + IMU | 全网一个 Sync0：借用第一个 DC 轴的周期与时相 | 3 轴 + IMU：WKC 12/12、`Sync0关闭=通过` |
+| 有轴 + IMU | 全网一个 Sync0：借用第一个 DC 轴的周期与时相 | 3 轴 + IMU：WKC 12/12、三轴各动 700/521/248 计数、IMU 同时可读、`Sync0关闭=通过`、rc=0 |
 
 传感器不支持 DC（`assign_activate_dc=0` 或 `supports_distributed_clocks=false`）时**不再拒绝启动**：
 退 SM 同步，终端打印“按 SM 同步运行”，报告 `dc_required=false` 如实反映精度降级。
