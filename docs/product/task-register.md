@@ -81,3 +81,4 @@
 | 32 | 0 轴会话/传感器路径的自动化测试：①`plan` 层（0 轴 + 1 传感器 → READY、周期取部署、缺周期报 INVALID_TOPOLOGY）；②把“找时标偏移 + 判重复”抽成纯函数后单测；③`config_chain_check.py` 加 `init-site --sensor` 用例（断言生成 `topology.sensors`、扫描里传感器行被滤掉） | V | 待办 | 三条都有对应测试且在 ctest/check 里跑 |
 | 33 | 运行记录器支持传感器：`observe_record.py` 目前只轮询 DUMP（轴帧），不请求 `SENSOR`，事后无法回放 IMU | V | 待办 | 记录文件里含传感器样本（或 DUMP 语义扩展），且能被 `--inspect` 读出 |
 | 34 | IMU 装机后的两项标定：①同一次运动里比对“陀螺积分角 vs 关节角变化”（验方向与同拍）；②方波往复做互相关标定固定延迟（滤波 + 传输） | U | 待办（需装机） | 延迟数值与方向结论写进 imu-contract |
+| 35 | 监控信息补齐：报告每轴加驱动器量程与额定值（`6072/6073/6075/6076`，schema 30）；运行记录器加 10 Hz 慢速旁路（`--slow-hz`，电流/母线电压/双温度 + IMU 数值） | U | 已验 | 真机：报告两轴 `max_current_6073`=18000/12000、`rated_current_6075`=10000、`rated_torque_6076`=10000；记录器 6645 帧 + 65 条慢速记录（10 Hz），`current/bus_v/mosfet_t/motor_t` 均有值 |
