@@ -1042,6 +1042,11 @@ def deployment_values(
                 f"部署 {deployment_id} 的 report_archive_keep 不能为负"
             )
 
+        raw_cycle = document.get("cycle_ns", 0)
+        if isinstance(raw_cycle, bool) or not isinstance(raw_cycle, int) or raw_cycle < 0:
+            raise ValueError(f"部署 {deployment_id} 的 cycle_ns 必须是非负整数")
+        cycle_ns = raw_cycle
+
         values.append(
             {
                 "id": deployment_id,
@@ -1070,6 +1075,8 @@ def deployment_values(
                 "external_target_max_offset_present": offset_present,
                 "external_target_max_offset_millidegrees": external_target_max_offset_millidegrees,
                 "report_archive_keep": archive_keep,
+                # 纯传感器会话的周期来源；有轴时为 0（以运行方案为准）。
+                "cycle_ns": cycle_ns,
             }
         )
     return sorted(values, key=lambda item: item["id"])
