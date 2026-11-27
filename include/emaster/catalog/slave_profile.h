@@ -139,6 +139,12 @@ typedef struct
 
     /* reference_pdo_set_id 只用于当前指纹基线的静态参照，不是运行时选择。 */
     const char *reference_pdo_set_id;
+    /*
+     * 同步使能值（ESI 的 AssignActivate）。轴会话从运行方案取同一份值；
+     * 纯传感器会话没有运行方案，用它自己的这份值配 DC。
+     */
+    uint16_t assign_activate_sm;
+    uint16_t assign_activate_dc;
     /* 传感器（测量设备）：没有模式、没有状态机、没有停机判据。 */
     bool is_sensor;
     const emaster_pdo_set_profile_t *pdo_sets;

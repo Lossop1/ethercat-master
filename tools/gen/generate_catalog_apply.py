@@ -48,6 +48,8 @@ def catalog_rows(values: list[dict[str, Any]]) -> list[tuple[str, str]]:
             (f"{base}.identity.product_code", f"0x{profile['product_code']:08X}"),
             (f"{base}.identity.revision", f"0x{profile['revision']:08X}"),
             (f"{base}.reference_pdo_set_id", raw(profile["reference_pdo_set_id"])),
+            (f"{base}.assign_activate_sm", f"0x{profile.get('assign_activate_sm', 0):04X}"),
+            (f"{base}.assign_activate_dc", f"0x{profile.get('assign_activate_dc', 0):04X}"),
             # 角色：传感器没有模式与停机判据，加载器据此免掉这两条硬要求。
             (f"{base}.is_sensor", "true" if profile.get("is_sensor") else "false"),
             (f"{base}.encoder_counts", str(profile["encoder_counts"])),
@@ -380,6 +382,13 @@ def render(values: list[dict[str, Any]]) -> str:
     L += field("base", "reference_pdo_set_id") + [
         "    if (!emaster_config_reader_string(reader, leaf, &out->reference_pdo_set_id)) { return false; }"
     ]
+    # 同步使能值（u16）。用 32 位读取再截断，配置里写 0x0300 或 768 都能读。
+    for name, target in (("assign_activate_sm", "out->assign_activate_sm"),
+                         ("assign_activate_dc", "out->assign_activate_dc")):
+        L += field("base", name) + [
+            f"    if (!emaster_config_reader_u32(reader, leaf, &number)) {{ return false; }}",
+            f"    {target} = (uint16_t)number;",
+        ]
     L += field("base", "encoder_counts") + [
         "    if (!emaster_config_reader_u32(reader, leaf, &out->encoder_counts_per_motor_revolution_default)) { return false; }"
     ]

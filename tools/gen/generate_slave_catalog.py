@@ -284,6 +284,14 @@ def profile_values(document: dict[str, Any]) -> dict[str, object]:
         ),
         "revision": parse_unsigned(identity["revision"], "identity.revision", 0xFFFFFFFF),
         "reference_pdo_set_id": c_string(reference_id),
+        # 同步使能值：ESI 声明"这套同步怎么使能"的硬事实。传感器会话要靠它
+        # 自己配 DC，而轴会话用的是运行方案里的同一份值。
+        "assign_activate_sm": parse_unsigned(
+            (document.get("protocol", {}).get("assign_activate_by_strategy") or {}).get("sm", "0x0"),
+            "protocol.assign_activate_by_strategy.sm", 0xFFFF),
+        "assign_activate_dc": parse_unsigned(
+            (document.get("protocol", {}).get("assign_activate_by_strategy") or {}).get("dc", "0x0"),
+            "protocol.assign_activate_by_strategy.dc", 0xFFFF),
         "supported_modes": supported_mode_values(document, profile_id),
         "pdo_sets": pdo_values,
         # 厂商资料没给换算期望时写 0 / -1：0 表示"没有这个事实"，不是"每转 0 个计数"。
