@@ -307,8 +307,12 @@ emaster_control_session_status_t emaster_soem_control_session(
 
     if (plan == NULL || plan->status != EMASTER_SESSION_PLAN_READY || plan->deployment == NULL ||
         plan->deployment->ethercat_interface == NULL || axis_storage == NULL ||
-        axis_capacity < plan->axis_count || report == NULL || plan->axis_count == 0U ||
-        plan->cycle_ns == 0U) {
+        axis_capacity < plan->axis_count || report == NULL || plan->cycle_ns == 0U) {
+        /*
+         * 不要求 axis_count > 0：只有传感器的会话（纯 IMU）是合法配置。
+         * 这与"主站启动不应该在意设备是什么"是同一条：轴数可以为 0，
+         * 只要有从站可读。
+         */
         return EMASTER_CONTROL_SESSION_INVALID_ARGUMENT;
     }
     /*

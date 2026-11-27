@@ -770,7 +770,15 @@ int main(int argc, char **argv) {
      * 否则设点口会照常收记录、计数照常涨，而那一根轴的目标无处可去。
      */
     plan_has_cyclic_targets = emaster_session_plan_has_cyclic_targets(&plan);
-    if (!plan_has_cyclic_targets) {
+    /*
+     * 没有轴时不是"回零"：那是纯传感器会话。此前同一个判据把两者混在一起，
+     * 于是只接 IMU 时终端打出"按回零（模式 6）运行"，而根本没有驱动器。
+     */
+    if (plan.axis_count == 0U) {
+        fprintf(stdout, "纯传感器会话：%zu 台传感器，无轴，周期 %u ns\n",
+                plan.sensor_count, (unsigned)plan.cycle_ns);
+        (void)fflush(stdout);
+    } else if (!plan_has_cyclic_targets) {
         fputs(emaster_text(EMASTER_TEXT_CONTROL_SESSION_NO_TARGET_CHANNEL), stderr);
     }
 
