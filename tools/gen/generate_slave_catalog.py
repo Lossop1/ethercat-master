@@ -275,6 +275,7 @@ def profile_values(document: dict[str, Any]) -> dict[str, object]:
         raise ValueError(f"设备 {profile_id} 的停用状态字条件无效")
 
     return {
+        "is_sensor": protocol.get("role") == "sensor",
         "profile_id": c_string(profile_id),
         "model": c_string(document["model"]),
         "vendor_id": parse_unsigned(identity["vendor_id"], "identity.vendor_id", 0xFFFFFFFF),

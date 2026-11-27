@@ -48,6 +48,8 @@ def catalog_rows(values: list[dict[str, Any]]) -> list[tuple[str, str]]:
             (f"{base}.identity.product_code", f"0x{profile['product_code']:08X}"),
             (f"{base}.identity.revision", f"0x{profile['revision']:08X}"),
             (f"{base}.reference_pdo_set_id", raw(profile["reference_pdo_set_id"])),
+            # 角色：传感器没有模式与停机判据，加载器据此免掉这两条硬要求。
+            (f"{base}.is_sensor", "true" if profile.get("is_sensor") else "false"),
             (f"{base}.encoder_counts", str(profile["encoder_counts"])),
             (f"{base}.gear_motor_revolutions", str(profile["gear_motor_revolutions"])),
             (f"{base}.gear_shaft_revolutions", str(profile["gear_shaft_revolutions"])),
@@ -414,7 +416,12 @@ def render(values: list[dict[str, Any]]) -> str:
         ]
     # 设备声明的模式集合。空集合与缺项都不是"随便跑什么模式都行"：前者是设备说它一个
     # 都不支持，后者是这份档没受过生成链的校验。两种都在这里拒绝，不许运行期去猜。
+    # 例外只有传感器：它没有模式概念，空集合是正常状态。
     L += [
+        "    memcpy(key, base, sizeof(key));",
+        '    if (!key_push(key, sizeof(key), "is_sensor") ||',
+        "        !emaster_config_reader_bool(reader, key, &flag)) { return false; }",
+        "    out->is_sensor = flag;",
         "    memcpy(key, base, sizeof(key));",
         '    if (!key_push(key, sizeof(key), "supported_modes") ||',
         '        !key_push(key, sizeof(key), "count") ||',
@@ -422,13 +429,14 @@ def render(values: list[dict[str, Any]]) -> str:
         "    {",
         "        return false;",
         "    }",
-        "    if (count == 0U)",
+        "    if (count == 0U && !out->is_sensor)",
         "    {",
         "        emaster_config_reader_note_failure(\"设备档没声明支持哪些运行模式\");",
         "        return false;",
         "    }",
-        "    modes = (int8_t *)calloc(count, sizeof(*modes));",
-        "    if (modes == NULL) { return false; }",
+        "    /* 传感器条数为 0：不分配、不循环，避免 calloc(0) 的实现差异。 */",
+        "    if (count > 0U) { modes = (int8_t *)calloc(count, sizeof(*modes)); }",
+        "    if (count > 0U && modes == NULL) { return false; }",
         "    out->supported_modes = modes;",
         "    out->supported_mode_count = count;",
         "    for (index = 0U; index < count; ++index)",

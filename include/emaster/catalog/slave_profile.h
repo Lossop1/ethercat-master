@@ -139,6 +139,8 @@ typedef struct
 
     /* reference_pdo_set_id 只用于当前指纹基线的静态参照，不是运行时选择。 */
     const char *reference_pdo_set_id;
+    /* 传感器（测量设备）：没有模式、没有状态机、没有停机判据。 */
+    bool is_sensor;
     const emaster_pdo_set_profile_t *pdo_sets;
     size_t pdo_set_count;
     /*
