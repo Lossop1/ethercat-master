@@ -564,6 +564,7 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
         sensor_slave->Obits = (uint16_t)(expected_output_bytes * 8U);
         sensor_slave->Ibits = (uint16_t)(expected_input_bytes * 8U);
         sensor_slave->mbx_proto &= (uint16_t)~ECT_MBXPROT_COE;
+        /* 即使 CoE 已被关掉，也清掉 CA 位：将来有人重开 CoE 时不会走回那条错的路。 */
         sensor_slave->CoEdetails &= (uint8_t)~ECT_COEDET_SDOCA;
     }
     io_map_size = ecx_config_map_group(&session->context, session->io_map, 0U);
