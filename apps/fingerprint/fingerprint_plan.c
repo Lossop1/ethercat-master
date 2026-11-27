@@ -68,6 +68,24 @@ static const emaster_sdo_request_t common_requests[] = {
      */
     {UINT16_C(0x2013), UINT8_C(0x01), "mit_kp", EMASTER_SDO_I32},
     {UINT16_C(0x2013), UINT8_C(0x02), "mit_kd", EMASTER_SDO_I32},
+    /*
+     * HI15（EtherCAT IMU/VRU）的测量对象：0x6000 子项 1..12 是它的全部输出。
+     * 类型按 ESI：前 11 项是 REAL32（按有符号整数读，再按 float 解释），
+     * 0x0C 是 UINT32 毫秒计数。这些对象在 PRE-OP 就能读（它们是 PDO 源，
+     * 不依赖过程数据交换），所以只接传感器也能验它是否有真实数值。
+     */
+    {UINT16_C(0x6000), UINT8_C(0x01), "imu_acc_x", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x02), "imu_acc_y", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x03), "imu_acc_z", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x04), "imu_gyr_x", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x05), "imu_gyr_y", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x06), "imu_gyr_z", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x07), "imu_qw", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x08), "imu_qx", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x09), "imu_qy", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x0A), "imu_qz", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x0B), "imu_temperature", EMASTER_SDO_I32},
+    {UINT16_C(0x6000), UINT8_C(0x0C), "imu_system_time", EMASTER_SDO_U32},
 };
 
 static bool append_request(emaster_sdo_request_t *requests, size_t capacity, size_t *count,
