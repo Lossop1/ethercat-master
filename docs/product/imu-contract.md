@@ -201,6 +201,30 @@ HI15 的 ESI 也声明 `#x300`，与良质一致；若将来出现不同值，�
 
 **结论**：轴与传感器共存的会话正常；传感器进 DC 域（借用轴的同步参数）后 Sync0 正常关闭。
 
+## 3.10 产品流程闭环（2026-11-27，3 轴 + IMU）
+
+`init-site` 新增 `--sensor <profile_id>[:位置]`（可重复）：
+
+```bash
+python3 tools/gen/emaster_config.py init-site --device <轴设备档> \
+    --interface enp49s0 --from-scan scan.txt \
+    --sensor beijing-chaohe-electronic-technology-co-ltd.hi15.rev1
+python3 tools/gen/emaster_config.py build
+```
+
+- 扫描输出里的传感器行会被自动滤掉，不混进轴的台数与身份核对；
+- 传感器位置缺省排在全部轴之后（主站要求 DC 参考从站是轴）；
+- 生成失败会点名：设备档不存在、位置与轴冲突、位置重复。
+
+用这条流程生成的配置实测（3 轴 + 1 IMU）：
+
+| 项 | 结果 |
+| --- | --- |
+| 状态 | `state=4`、`axes=3`、`enabled=1`、**WKC 期望 12 / 实际 12** |
+| 三轴运动 | 各 +400 计数 → 位移 **407 / 364 / 440** |
+| IMU | `SENSOR` kind=3、count=1、48 字节、acc 模长 ≈ 9.81 |
+| 停机 | `rc=0`、停用确认=通过、Sync0 关闭=通过、错误分类=NONE |
+
 ## 3.8 已知异常（2026-11-27，待解）
 
 SOEM 在本机把该从站映射成 **输入 4 字节 / 输出 48 字节**，与 ESI、数据表、厂商例程都相反：
