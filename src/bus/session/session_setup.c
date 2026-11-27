@@ -691,21 +691,20 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
             }
         }
     }
-    session->report->dc_required = session->dc_required;
     /*
-     * 传感器必须与轴在同一个 DC 域里：把 IMU 放进这条总线的唯一理由就是同拍。
-     * 没有任何轴启用 DC 时，下面那段传感器 DC 配置整段不会执行，传感器会按 SM
-     * 同步跑 —— 与关节差半拍，而且从报告里看不出来。宁可拒绝启动。
+     * DC 与电机解耦：有轴启用 DC，或任一台传感器自己声明了 AssignActivate，
+     * 都要求 DC。传感器不支持 DC 时不拒绝启动 —— 退 SM 同步，并在报告里如实
+     * 反映（dc_required=false），精度损失由使用者判断。
      */
-    if (session->plan->sensor_count > 0U && session->plan->axis_count > 0U &&
-        !session->dc_required) {
-        fprintf(stderr,
-                "配置了 %zu 台传感器，但没有任何轴启用 DC：传感器只能与关节同 DC 域，"
-                "拒绝启动\n",
-                session->plan->sensor_count);
-        status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
-        return status;
+    if (!session->dc_required) {
+        for (sensor_index = 0U; sensor_index < session->plan->sensor_count; ++sensor_index) {
+            if (session->plan->sensors[sensor_index].device_profile->assign_activate_dc != 0U) {
+                session->dc_required = true;
+                break;
+            }
+        }
     }
+    session->report->dc_required = session->dc_required;
     if (session->dc_required) {
         uint32_t cycle_value;
         uint16_t activation;
@@ -784,6 +783,8 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
             const emaster_operation_profile_t *reference_profile = NULL;
             uint32_t sensor_cycle_value = 0U;
             uint16_t sensor_activation = 0U;
+            uint16_t sensor_assign_activate = 0U;
+            uint32_t sensor_shift_ns = 0U;
             size_t reference_index;
 
             for (reference_index = 0U; reference_index < session->plan->axis_count;
@@ -795,18 +796,29 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                     break;
                 }
             }
-            if (reference_profile == NULL || !sensor->device_profile->supports_distributed_clocks) {
-                fprintf(stderr,
-                        "传感器 %s 无法进入 DC 域：%s\n",
-                        sensor->topology_sensor->sensor_id,
-                        reference_profile == NULL ? "没有轴启用 DC，无法借用同步参数"
-                                                  : "设备档声明不支持分布式时钟");
-                status = EMASTER_CONTROL_SESSION_DC_CONFIG_FAILED;
-                return status;
+            /*
+             * 有轴时借轴的参数（整环只有一个 Sync0，传感器不能与之不同拍）；
+             * 没有轴时用传感器自己声明的 AssignActivate，时相取 0。
+             */
+            sensor_assign_activate = reference_profile != NULL
+                                         ? (uint16_t)reference_profile->assign_activate
+                                         : sensor->device_profile->assign_activate_dc;
+            sensor_shift_ns = reference_profile != NULL
+                                  ? reference_profile->sync0_shift_ns
+                                  : 0U;
+            if (!sensor->device_profile->supports_distributed_clocks ||
+                sensor_assign_activate == 0U) {
+                /*
+                 * 没有 DC 能力：保持 SM 同步，不阻断启动。对齐精度确实降级了，
+                 * 所以报告里 dc_required/dc_configured 会如实反映，终端也说一句。
+                 */
+                fprintf(stdout, "传感器 %s（位置 %u）不支持 DC，按 SM 同步运行\n",
+                        sensor->topology_sensor->sensor_id, (unsigned)sensor_slave_position);
+                continue;
             }
             /* ecx_dcsync0 无返回值；是否生效靠下面的寄存器回读判定。 */
             ecx_dcsync0(&session->context, sensor_slave_position, TRUE,
-                        session->plan->cycle_ns, reference_profile->sync0_shift_ns);
+                        session->plan->cycle_ns, sensor_shift_ns);
             sensor_result->dc_configured = true;
             sensor_result->sync0_active = sensor_slave->DCactive != 0U;
             if (!emaster_session_observer_read_dc_register(
@@ -820,7 +832,7 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                     &session->report->audit, EMASTER_AUDIT_PHASE_PREOP_CONFIGURATION,
                     session->exchange) ||
                 etohl(sensor_cycle_value) != session->plan->cycle_ns ||
-                etohs(sensor_activation) != (uint16_t)reference_profile->assign_activate) {
+                etohs(sensor_activation) != sensor_assign_activate) {
                 fprintf(stderr,
                         "传感器 %s（位置 %u）DC 回读不符：周期 %u（期望 %u），"
                         "激活 0x%04X（期望 0x%04X）\n",
@@ -828,7 +840,7 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                         (unsigned)etohl(sensor_cycle_value),
                         (unsigned)session->plan->cycle_ns,
                         (unsigned)etohs(sensor_activation),
-                        (unsigned)(uint16_t)reference_profile->assign_activate);
+                        (unsigned)sensor_assign_activate);
                 status = EMASTER_CONTROL_SESSION_SYNC0_CONFIG_FAILED;
                 return status;
             }
@@ -851,7 +863,8 @@ emaster_control_session_status_t emaster_soem_session_configure(emaster_soem_ses
                     break;
                 }
             }
-            if (!reference_is_axis && session->plan->sensor_count > 0U) {
+            if (session->plan->axis_count > 0U && !reference_is_axis &&
+                session->plan->sensor_count > 0U) {
                 fprintf(stderr,
                         "DC 参考从站是位置 %u 的传感器；请把轴排在传感器前面再接线，"
                         "参考从站必须是轴\n",
