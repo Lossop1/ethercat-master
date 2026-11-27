@@ -732,12 +732,20 @@ emaster_control_session_status_t emaster_soem_session_run(emaster_soem_session_t
             frame.status_words = session->status_words;
             frame.outputs = session->controller_outputs;
             /* 判定先落盘再判断：故障现场要能区分"协调器拒绝整帧"和"其后才失败" */
-            session->last_coordinator_status =
-                (int)emaster_multiaxis_coordinator_step(&session->coordinator, &frame, now_ns);
-            if (session->last_coordinator_status != (int)EMASTER_MULTIAXIS_OK) {
-                status = EMASTER_CONTROL_SESSION_CONTROLLER_FAILED;
-                emaster_soem_session_latch_failure(session, status);
-                return emaster_soem_session_publish_feedback(session, status);
+            /*
+             * 0 轴会话（纯传感器）没有可协调的轴：协调器的语义是"多轴整帧发布"，
+             * 轴数为 0 时它按参数错误拒绝。这里直接判通过，而不是每拍都失败。
+             */
+            if (session->plan->axis_count > 0U) {
+                session->last_coordinator_status =
+                    (int)emaster_multiaxis_coordinator_step(&session->coordinator, &frame, now_ns);
+                if (session->last_coordinator_status != (int)EMASTER_MULTIAXIS_OK) {
+                    status = EMASTER_CONTROL_SESSION_CONTROLLER_FAILED;
+                    emaster_soem_session_latch_failure(session, status);
+                    return emaster_soem_session_publish_feedback(session, status);
+                }
+            } else {
+                session->last_coordinator_status = (int)EMASTER_MULTIAXIS_OK;
             }
             for (axis_index = 0U; axis_index < session->plan->axis_count; ++axis_index) {
                 emaster_control_session_axis_result_t *axis_result = &session->axes[axis_index];
