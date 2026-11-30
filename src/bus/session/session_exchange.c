@@ -430,6 +430,8 @@ static void wkc_attribution_snapshot(emaster_soem_session_t *session)
         read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
         session->report->wkc_attribution[count].slave_position = slave;
         session->report->wkc_attribution[count].al_status_code = al_value;
+        session->report->wkc_attribution[count].invalid_frame_total = invalid_value;
+        session->report->wkc_attribution[count].lost_link_total = lost_value;
         session->report->wkc_attribution[count].invalid_frame_delta =
             invalid_value - session->wkc_baseline_invalid[slave - 1U];
         session->report->wkc_attribution[count].lost_link_delta =

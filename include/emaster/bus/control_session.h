@@ -1266,6 +1266,8 @@ typedef struct
     struct emaster_wkc_attribution_entry {
         uint16_t slave_position;
         uint16_t al_status_code;
+        uint32_t invalid_frame_total;
+        uint32_t lost_link_total;
         uint32_t invalid_frame_delta;
         uint32_t lost_link_delta;
     } wkc_attribution[16];
