@@ -902,10 +902,12 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
         }
         ++session->wkc_consecutive_errors;
         ++session->report->wkc_error_count;
-        /* 错误簇首拍做一次归因快照：连续错误的后续拍不再读，避免拖长 RT 路径。 */
-        if (session->wkc_consecutive_errors == 1U) {
-            wkc_attribution_snapshot(session);
-        }
+        /*
+         * 归因快照在每次短帧都做：错误本来就稀疏（台架实测 35k 拍里 1–2 次），
+         * 只在首拍做的话，"首次错误建基线"之后就永远拿不到增量了。
+         * 12 次 FPRD 的开销只在已经出错的拍上付，不在正常路径。
+         */
+        wkc_attribution_snapshot(session);
         /*
          * 通信缺口：只记账，不参与判据。缺口期间收不到任何从站数据，所以这里记的是
          * 缺口自身；驱动器侧状态在缺口结束时读一次 AL 再落进报告（见下面的恢复分支）。
