@@ -131,7 +131,15 @@ bool emaster_run_audit_apply_capacity_limit(emaster_run_audit_t *audit)
     text = getenv("EMASTER_AUDIT_MAX_ACCESSES");
     if (text == NULL || text[0] == '\0')
     {
-        return false;
+        /*
+         * 默认上限：没有运动方案时，容量按"最大交换数 × 每拍字段数"预留，
+         * 那个交换数在无运动计划的部署里极大——台架实测一段 10 分钟空跑
+         * 记出 116 MB 的报告（accesses 一个数组 128 MB）。
+         * 200000 条对排查足够（约 20 MB），同时保证报告能写、能读。
+         * 需要完整审计时用 EMASTER_AUDIT_MAX_ACCESSES 显式给更大的值。
+         */
+        audit->capacity_limit = 200000U;
+        return true;
     }
     errno = 0;
     limit = strtoull(text, &end, 10);
