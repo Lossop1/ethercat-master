@@ -418,28 +418,36 @@ void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session)
     session->wkc_baseline_valid = true;
 }
 
-/* 短帧出现时调用：采一次并写进报告。只在错误簇首拍调用，避免把 RT 路径拖长。 */
-static void wkc_attribution_snapshot(emaster_soem_session_t *session)
+/*
+ * 观测线程调用：消费一次归因请求。
+ *
+ * 第一次请求只建立基线（首次错误无法给出增量）；之后的请求读各从站计数器写进报告。
+ * 整个过程在观测线程里做，与它的 SDO 读串行，不存在并发访问同一个 SOEM 上下文的问题。
+ */
+void emaster_soem_session_wkc_attribution_poll(emaster_soem_session_t *session)
 {
     uint16_t slave;
     uint8_t count = 0U;
+    uint64_t exchange;
 
-    /*
-     * 第一次错误只用来建立基线：此前在 OP 交接点采基线会干扰 handover（实测
-     * 主站因此进不了 OP），所以改成错误发生时惰性建立——第一次错误只记基线，
-     * 从第二次起才能给出增量。
-     */
+    if (!session->wkc_attribution_pending) {
+        return;
+    }
+    session->wkc_attribution_pending = false;
+    exchange = session->wkc_attribution_pending_exchange;
+
     if (!session->wkc_baseline_valid) {
         emaster_soem_session_wkc_baseline_capture(session);
+        session->report->wkc_attribution_exchange = exchange;
         return;
     }
     for (slave = 1U; slave <= (uint16_t)session->context.slavecount && slave <= 16U; ++slave) {
         uint32_t invalid_value = 0U;
         uint32_t lost_value = 0U;
         uint16_t al_value = 0U;
-
         const uint8_t mask =
             read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
+
         session->report->wkc_attribution[count].slave_position = slave;
         session->report->wkc_attribution[count].read_mask = mask;
         session->report->wkc_attribution[count].al_status_code = al_value;
@@ -453,7 +461,7 @@ static void wkc_attribution_snapshot(emaster_soem_session_t *session)
     }
     session->report->wkc_attribution_count = count;
     session->report->wkc_attribution_taken = true;
-    session->report->wkc_attribution_exchange = session->exchange;
+    session->report->wkc_attribution_exchange = exchange;
 }
 
 static emaster_control_session_status_t fail_exchange(emaster_soem_session_t *session,
@@ -903,11 +911,13 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
         ++session->wkc_consecutive_errors;
         ++session->report->wkc_error_count;
         /*
-         * 归因快照在每次短帧都做：错误本来就稀疏（台架实测 35k 拍里 1–2 次），
-         * 只在首拍做的话，"首次错误建基线"之后就永远拿不到增量了。
-         * 12 次 FPRD 的开销只在已经出错的拍上付，不在正常路径。
+         * 只置标志，不做 I/O：观测线程同时在用同一个 SOEM 上下文做 SDO 读，
+         * 在这里读寄存器会与它并发（实测段错误）。归因由观测线程消费。
          */
-        wkc_attribution_snapshot(session);
+        if (!session->wkc_attribution_pending) {
+            session->wkc_attribution_pending_exchange = session->exchange;
+            session->wkc_attribution_pending = true;
+        }
         /*
          * 通信缺口：只记账，不参与判据。缺口期间收不到任何从站数据，所以这里记的是
          * 缺口自身；驱动器侧状态在缺口结束时读一次 AL 再落进报告（见下面的恢复分支）。

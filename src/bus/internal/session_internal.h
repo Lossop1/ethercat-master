@@ -152,6 +152,13 @@ typedef struct {
      * WKC 归因用的基线：OP 刚到达时各从站自己的错误计数。短帧发生时再读一次，
      * 相减即可指出"谁的计数器跳了"。基线只在第一次进 OP 时采，之后不变。
      */
+    /*
+     * 归因不能在做过程数据的实时线程里读寄存器：观测线程同时在用同一个 SOEM
+     * 上下文做 SDO 读，两处并发会撞车（2026-11-30 实测段错误）。实时线程只置
+     * 待处理标志，真正的读由观测线程完成。
+     */
+    volatile bool wkc_attribution_pending;
+    uint64_t wkc_attribution_pending_exchange;
     bool wkc_baseline_valid;
     uint32_t wkc_baseline_invalid[16];
     uint32_t wkc_baseline_lost_link[16];
@@ -480,5 +487,7 @@ bool emaster_soem_session_map_topology(
  * 两者都只读寄存器，不在正常周期路径上。
  */
 void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session);
+/* 观测线程调用：消费一次归因请求（实时线程只置标志，不做 I/O）。 */
+void emaster_soem_session_wkc_attribution_poll(emaster_soem_session_t *session);
 
 #endif
