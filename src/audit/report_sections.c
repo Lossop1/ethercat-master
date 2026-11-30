@@ -1640,7 +1640,7 @@ bool emaster_run_report_write(FILE *stream,
      * 两次交换给出同一个样本（厂商文档明确提示）；没有这两列，报告分不清"1 kHz 全
      * 是新样本"与"一半是重复值"。
      */
-    REQUIRE_WRITE(fputs("{\"schema_version\":30,\"binary_version\":", stream) != EOF);
+    REQUIRE_WRITE(fputs("{\"schema_version\":31,\"binary_version\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, EMASTER_VERSION));
     REQUIRE_WRITE(fputs(",\"generated_at_utc\":", stream) != EOF);
     REQUIRE_WRITE(emaster_json_string(stream, generated_at_utc));
@@ -1655,6 +1655,29 @@ bool emaster_run_report_write(FILE *stream,
         REQUIRE_WRITE(fputs("null", stream) != EOF);
     }
     /* 传感器段：没有传感器时也写一个空数组，读者不必区分"没有"与"没写"。 */
+    /*
+     * WKC 归因：短帧发生时各从站错误计数的增量。没有这段，报告只能写"少了 2"，
+     * 现场无法判断是哪台从站/哪条线。
+     */
+    REQUIRE_WRITE(fputs(",\"wkc_attribution\":{\"taken\":", stream) != EOF);
+    REQUIRE_WRITE(fputs(report->wkc_attribution_taken ? "true" : "false", stream) != EOF);
+    REQUIRE_WRITE(fprintf(stream, ",\"exchange\":%" PRIu64 ",\"slaves\":[",
+                          report->wkc_attribution_exchange) > 0);
+    for (size_t index = 0U; index < report->wkc_attribution_count; ++index) {
+        const struct emaster_wkc_attribution_entry *entry = &report->wkc_attribution[index];
+
+        REQUIRE_WRITE(fprintf(stream,
+                              "%s{\"position\":%u,\"al_status_code\":\"0x%04X\","
+                              "\"invalid_frame_delta\":%" PRIu32 ","
+                              "\"lost_link_delta\":%" PRIu32 "}",
+                              index == 0U ? "" : ",",
+                              (unsigned)entry->slave_position,
+                              (unsigned)entry->al_status_code,
+                              entry->invalid_frame_delta,
+                              entry->lost_link_delta) > 0);
+    }
+    REQUIRE_WRITE(fputs("]}", stream) != EOF);
+
     REQUIRE_WRITE(fputs(",\"sensors\":[", stream) != EOF);
     for (size_t sensor_index = 0U; sensor_index < report->sensor_count; ++sensor_index)
     {

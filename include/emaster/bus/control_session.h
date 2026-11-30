@@ -1254,6 +1254,21 @@ typedef struct
      */
     uint64_t wkc_short_frame_window_max;
     uint64_t wkc_no_frame_window_max;
+    /*
+     * WKC 归因：工作计数器是"整帧一个总和"，少 2 只知道有从站没计满，不知道是谁。
+     * 发生短帧时快照各从站自己的错误计数（0x0300 无效帧 / 0x0310 逐端口丢链 /
+     * 0x0134 AL 状态码），与 OP 刚到达时的基线相减——谁跳了就是谁。
+     * 只在一次错误簇的首拍做，不在正常路径上。
+     */
+    bool wkc_attribution_taken;
+    uint64_t wkc_attribution_exchange;
+    uint8_t wkc_attribution_count;
+    struct emaster_wkc_attribution_entry {
+        uint16_t slave_position;
+        uint16_t al_status_code;
+        uint32_t invalid_frame_delta;
+        uint32_t lost_link_delta;
+    } wkc_attribution[16];
     /* 安全门的最后一次判定，供上层明确知道为何禁止输出 */
     uint32_t safety_blocking_reasons;
     bool safety_control_permitted;

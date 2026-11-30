@@ -149,6 +149,14 @@ typedef struct {
     /* WKC 错误恢复计数器。连续段用联合计数，累计量改由下面两个滑动窗口承担。 */
     uint64_t wkc_consecutive_errors;
     /*
+     * WKC 归因用的基线：OP 刚到达时各从站自己的错误计数。短帧发生时再读一次，
+     * 相减即可指出"谁的计数器跳了"。基线只在第一次进 OP 时采，之后不变。
+     */
+    bool wkc_baseline_valid;
+    uint32_t wkc_baseline_invalid[16];
+    uint32_t wkc_baseline_lost_link[16];
+    uint16_t wkc_baseline_al_code[16];
+    /*
      * 整帧缺失（actual_wkc <= 0）单独一套计数：它与"帧回来了但短"成因不同
      * （链路/调度 vs 从站不在 OP），阈值也各自配置，混用会让两类故障互相掩盖。
      */
@@ -466,5 +474,11 @@ bool emaster_soem_session_map_topology(
     emaster_soem_session_t *session,
     int slave_count,
     emaster_discovered_slave_t *discovered);
+
+/*
+ * WKC 归因：进 OP 后采一次各从站的错误计数基线；短帧出现时再采一次并求差。
+ * 两者都只读寄存器，不在正常周期路径上。
+ */
+void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session);
 
 #endif
