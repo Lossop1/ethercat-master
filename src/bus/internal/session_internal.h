@@ -158,6 +158,8 @@ typedef struct {
      * 待处理标志，真正的读由观测线程完成。
      */
     bool wkc_attribution_enabled;
+    /* 基线采样请求：交接窗口里不能做寄存器读（实测会丢整帧），交给观测线程首轮。 */
+    volatile bool wkc_baseline_pending;
     volatile bool wkc_attribution_pending;
     uint64_t wkc_attribution_pending_exchange;
     bool wkc_baseline_valid;

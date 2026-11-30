@@ -655,11 +655,11 @@ emaster_control_session_status_t emaster_soem_session_start(emaster_soem_session
     }
 
     /*
-     * 归因基线：交接完成、进入周期循环之前采一次各从站的错误计数。
-     * 不能放在 OP 刚到达那一刻（会干扰 handover，实测主站因此进不了 OP），
-     * 也不能放在错误拍上（会触发内核 RT 限流并崩溃）。
+     * 归因基线：这里只置标志。
+     * 直接在这里读寄存器会占用交接窗口（实测整帧缺失、进不了 OP），
+     * 真正读取交给观测线程的首轮（非实时）。
      */
-    emaster_soem_session_wkc_baseline_capture(session);
+    session->wkc_baseline_pending = true;
 
     return EMASTER_CONTROL_SESSION_OK;
 }
