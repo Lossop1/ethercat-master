@@ -135,10 +135,10 @@ bool emaster_run_audit_apply_capacity_limit(emaster_run_audit_t *audit)
          * 默认上限：没有运动方案时，容量按"最大交换数 × 每拍字段数"预留，
          * 那个交换数在无运动计划的部署里极大——台架实测一段 10 分钟空跑
          * 记出 116 MB 的报告（accesses 一个数组 128 MB）。
-         * 200000 条对排查足够（约 20 MB），同时保证报告能写、能读。
+         * 每条约 372 字节，2 万条约 7 MB——足够排查，也不至于把报告撑成几十 MB。
          * 需要完整审计时用 EMASTER_AUDIT_MAX_ACCESSES 显式给更大的值。
          */
-        audit->capacity_limit = 200000U;
+        audit->capacity_limit = 20000U;
         return true;
     }
     errno = 0;
