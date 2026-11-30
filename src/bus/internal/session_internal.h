@@ -157,6 +157,7 @@ typedef struct {
      * 上下文做 SDO 读，两处并发会撞车（2026-11-30 实测段错误）。实时线程只置
      * 待处理标志，真正的读由观测线程完成。
      */
+    bool wkc_attribution_enabled;
     volatile bool wkc_attribution_pending;
     uint64_t wkc_attribution_pending_exchange;
     bool wkc_baseline_valid;

@@ -914,7 +914,12 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
          * 只置标志，不做 I/O：观测线程同时在用同一个 SOEM 上下文做 SDO 读，
          * 在这里读寄存器会与它并发（实测段错误）。归因由观测线程消费。
          */
-        if (!session->wkc_attribution_pending) {
+        /*
+         * 归因默认关闭：它在错误拍上读 12 个寄存器，实测会把实时线程推到内核
+         * RT 限流（dmesg: sched: RT throttling activated），随后会话中止。
+         * 需要归因时用 EMASTER_WKC_ATTRIBUTION=1 显式开启。
+         */
+        if (session->wkc_attribution_enabled && !session->wkc_attribution_pending) {
             session->wkc_attribution_pending_exchange = session->exchange;
             session->wkc_attribution_pending = true;
         }
