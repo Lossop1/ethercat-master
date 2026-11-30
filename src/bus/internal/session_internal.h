@@ -489,6 +489,6 @@ bool emaster_soem_session_map_topology(
  */
 void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session);
 /* 观测线程调用：消费一次归因请求（实时线程只置标志，不做 I/O）。 */
-void emaster_soem_session_wkc_attribution_poll(emaster_soem_session_t *session);
+void emaster_soem_session_wkc_attribution_finalize(emaster_soem_session_t *session);
 
 #endif

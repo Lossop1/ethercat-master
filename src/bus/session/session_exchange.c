@@ -419,26 +419,18 @@ void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session)
 }
 
 /*
- * 观测线程调用：消费一次归因请求。
+ * 停机后调用（实时线程已停、观测线程已 join）：读各从站错误计数并与基线相减。
  *
- * 第一次请求只建立基线（首次错误无法给出增量）；之后的请求读各从站计数器写进报告。
- * 整个过程在观测线程里做，与它的 SDO 读串行，不存在并发访问同一个 SOEM 上下文的问题。
+ * 为什么在这里做：错误发生时读寄存器会把实时线程推进内核 RT 限流并导致崩溃；
+ * 会话结束时全机单线程，读 12 个寄存器没有任何并发风险。
+ * 语义：给的是"本会话期间各从站计数器的增量"，不是"某一次错误的现场"。
  */
-void emaster_soem_session_wkc_attribution_poll(emaster_soem_session_t *session)
+void emaster_soem_session_wkc_attribution_finalize(emaster_soem_session_t *session)
 {
     uint16_t slave;
     uint8_t count = 0U;
-    uint64_t exchange;
 
-    if (!session->wkc_attribution_pending) {
-        return;
-    }
-    session->wkc_attribution_pending = false;
-    exchange = session->wkc_attribution_pending_exchange;
-
-    if (!session->wkc_baseline_valid) {
-        emaster_soem_session_wkc_baseline_capture(session);
-        session->report->wkc_attribution_exchange = exchange;
+    if (!session->wkc_baseline_valid || session->context.slavecount <= 0) {
         return;
     }
     for (slave = 1U; slave <= (uint16_t)session->context.slavecount && slave <= 16U; ++slave) {
@@ -461,7 +453,6 @@ void emaster_soem_session_wkc_attribution_poll(emaster_soem_session_t *session)
     }
     session->report->wkc_attribution_count = count;
     session->report->wkc_attribution_taken = true;
-    session->report->wkc_attribution_exchange = exchange;
 }
 
 static emaster_control_session_status_t fail_exchange(emaster_soem_session_t *session,
@@ -915,14 +906,10 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
          * 在这里读寄存器会与它并发（实测段错误）。归因由观测线程消费。
          */
         /*
-         * 归因默认关闭：它在错误拍上读 12 个寄存器，实测会把实时线程推到内核
-         * RT 限流（dmesg: sched: RT throttling activated），随后会话中止。
-         * 需要归因时用 EMASTER_WKC_ATTRIBUTION=1 显式开启。
+         * 这里**不做任何 I/O**：在错误拍上读寄存器会把实时线程推到内核 RT 限流
+         * （dmesg: sched: RT throttling activated），随后会话中止。归因改在停机后
+         * 单线程阶段做（emaster_soem_session_wkc_attribution_finalize）。
          */
-        if (session->wkc_attribution_enabled && !session->wkc_attribution_pending) {
-            session->wkc_attribution_pending_exchange = session->exchange;
-            session->wkc_attribution_pending = true;
-        }
         /*
          * 通信缺口：只记账，不参与判据。缺口期间收不到任何从站数据，所以这里记的是
          * 缺口自身；驱动器侧状态在缺口结束时读一次 AL 再落进报告（见下面的恢复分支）。
