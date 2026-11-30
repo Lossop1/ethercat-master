@@ -4,21 +4,21 @@
   "description": "默认错误恢复策略：保守的容错阈值，适用于大多数工业场景",
   "wkc_recovery": {
     "enabled": true,
-    "consecutive_error_threshold": 5,
-    "total_error_threshold": 50,
+    "consecutive_error_threshold": 20,
+    "total_error_threshold": 200,
     "total_error_window_ms": 60000,
-    "description": "WKC不匹配容错：连续5次，或最近60秒内累计50次才停机。total 是滑动窗口不是整轮会话累计——按累计记账时，一次发生在第11秒的孤立错误会一直挂在账上，把一次本来健康的25分钟长跑判死（2026-09-16台架现场，status_code=16）"
+    "description": "WKC 不匹配容错：连续 20 拍（20 ms）或最近 60 秒内累计 200 次才停机。2026-11-30 台架实测：12 核满载下 1 ms 环会出现连续 5 帧短帧，原阈值 5 会把一次 5 ms 的数据空缺判成整轮会话终止；MIT 下 5 ms 由驱动器看门狗兜底，没必要停。阈值仍远小于驱动器 SM 看门狗窗口。"
   },
   "no_frame_recovery": {
-    "consecutive_error_threshold": 5,
-    "total_error_threshold": 50,
+    "consecutive_error_threshold": 20,
+    "total_error_threshold": 200,
     "total_error_window_ms": 60000,
-    "description": "整帧缺失（actual_wkc<=0，一个回帧都没有）单独计数与阈值。成因与短帧不同（链路/调度侧没有回帧 vs 从站不在OP少计），当前取值与 wkc_recovery 相同，仅把两者分开可调；是否启用沿用 wkc_recovery.enabled。窗口语义同上"
+    "description": "整帧缺失（actual_wkc<=0）单独计数与阈值。2026-11-30 提高到与 wkc_recovery 一致：满载实测出现 2 次整帧缺失且链路无 flap，说明是软件/驱动侧抖动，不是掉站。"
   },
   "deadline_recovery": {
     "enabled": true,
-    "consecutive_error_threshold": 10,
-    "description": "周期超时容错：连续10次超时才停机；非实时内核上偶发单次超时不应终止会话"
+    "consecutive_error_threshold": 50,
+    "description": "周期超时容错：连续 50 次超时才停机（原先 10）。非实时内核 + 满载时偶发超时不应终止会话；50 ms 的连续超时仍能触发保护。"
   },
   "al_state_recovery": {
     "enabled": false,
