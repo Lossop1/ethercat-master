@@ -1059,11 +1059,6 @@ void emaster_soem_session_shutdown(emaster_soem_session_t *session) {
     session->report->shutdown_prologue.mark_after_join_ns =
         prologue_mark_ns(session, monotonic_ns());
 
-    /*
-     * WKC 归因：周期回路的实时线程已停、观测线程已 join，此刻读寄存器不会与任何
-     * 线程并发。读各从站错误计数并与进 OP 时的基线相减，指出谁的计数动了。
-     */
-    emaster_soem_session_wkc_attribution_finalize(session);
 
     if (!session->context_open) {
         return;

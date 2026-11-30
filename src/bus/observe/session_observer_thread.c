@@ -790,11 +790,6 @@ static void *observer_thread_func(void *arg)
         /* 命令口的 AL 状态读。与 SDO 同一个理由放在停止检查之前：即使线程马上要
          * 退出，等待方也要拿到一个明确的完成代次。 */
         observer_service_al_request(session, &al_serviced_generation);
-        /* WKC 归因基线：在这里读（非实时），避免占交接窗口。 */
-        if (session->wkc_baseline_pending) {
-            session->wkc_baseline_pending = false;
-            emaster_soem_session_wkc_baseline_capture(session);
-        }
 
         if (!session->observer_running)
         {
