@@ -1,4 +1,4 @@
-#include "session_internal.h"
+﻿#include "session_internal.h"
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -383,7 +383,7 @@ static void read_slave_error_counters(emaster_soem_session_t *session, uint16_t 
                  sizeof(invalid_value), EC_TIMEOUTRET) > 0) {
         *invalid_frames = etohl(invalid_value);
     }
-    if (ecx_FPRD(&session->context.port, address, ECT_REG_LOSTLINK, &lost_value,
+    if (ecx_FPRD(&session->context.port, address, ECT_REG_LLCNT, &lost_value,
                  sizeof(lost_value), EC_TIMEOUTRET) > 0) {
         *lost_link = etohl(lost_value);
     }
