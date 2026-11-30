@@ -271,6 +271,11 @@ int main(int argc, char *argv[])
         /* 2000h:02 转矩常数（Float32，N·m/A 转子侧）：力矩刻度的独立参照。 */
         uint32_t torque_constant_bits = 0U;
         bool torque_constant_read = false;
+        /* 0x0300 无效帧计数 / 0x0310 逐端口丢链计数：WKC 短帧的逐台证据。 */
+        uint32_t invalid_frame_counter = 0U;
+        uint32_t lost_link_counter = 0U;
+        bool invalid_frame_read = false;
+        bool lost_link_read = false;
         uint32_t encoder_increments = 0U;
         uint32_t encoder_revolutions = 0U;
         uint32_t serial_number = 0U;
@@ -281,6 +286,8 @@ int main(int argc, char *argv[])
         char serial_number_text[24];
         char rated_current_text[24];
         char torque_constant_text[24];
+        char invalid_frame_text[24];
+        char lost_link_text[24];
         char rated_torque_text[24];
         char max_current_text[24];
         bool gear_read = false;
@@ -335,6 +342,26 @@ int main(int argc, char *argv[])
              */
             torque_constant_read = read_u32(&context, (uint16_t)index, UINT16_C(0x2000),
                                             UINT8_C(0x02), &torque_constant_bits);
+            /*
+             * 逐台的 WKC 佐证：0x0300 无效帧计数、0x0310 丢链计数。
+             * 这两张计数器是每台从站自己的，和整帧的 working counter 不同——
+             * 后者只有一个总和，少 2 分不清是谁。
+             */
+            {
+                uint32_t value = 0U;
+
+                if (ecx_FPRD(&context.port, slave->configadr, ECT_REG_RXERR, &value,
+                             sizeof(value), EC_TIMEOUTRET) > 0) {
+                    invalid_frame_counter = etohl(value);
+                    invalid_frame_read = true;
+                }
+                value = 0U;
+                if (ecx_FPRD(&context.port, slave->configadr, ECT_REG_LLCNT, &value,
+                             sizeof(value), EC_TIMEOUTRET) > 0) {
+                    lost_link_counter = etohl(value);
+                    lost_link_read = true;
+                }
+            }
         }
 
         /*
@@ -518,6 +545,10 @@ int main(int argc, char *argv[])
                    (uint32_t)max_current_6073);
         format_u32(rated_torque_text, sizeof(rated_torque_text), rated_torque_read,
                    rated_torque_6076);
+        format_u32(invalid_frame_text, sizeof(invalid_frame_text), invalid_frame_read,
+                   invalid_frame_counter);
+        format_u32(lost_link_text, sizeof(lost_link_text), lost_link_read,
+                   lost_link_counter);
         if (torque_constant_read) {
             double value;
             memcpy(&value, &torque_constant_bits, sizeof(value));
@@ -532,7 +563,7 @@ int main(int argc, char *argv[])
                "maxspeed_6080=%s pvel_6081=%s pacc_6083=%s pdec_6084=%s "
                "cia402_6041=%s cia402=%s cia402_603f=%s fault_203f=%s fault_203e=%s "
               "rated_current_6075=%s max_current_6073=%s rated_torque_6076=%s "
-              "torque_constant_2000_02=%s\n",
+              "torque_constant_2000_02=%s invalid_frame_0300=%s lost_link_0310=%s\n",
                index, slave->name, (unsigned)slave->eep_man, (unsigned)slave->eep_id,
                (unsigned)slave->eep_rev, serial_number_text, (unsigned)slave->state,
                (unsigned)slave->ALstatuscode, slave->hasdc != 0U ? 1 : 0,
@@ -545,7 +576,7 @@ int main(int argc, char *argv[])
                profile_acceleration_text, profile_deceleration_text, statusword_text,
                cia402_state, error_code_text, vendor_fault_text, vendor_ext_text,
                rated_current_text, max_current_text, rated_torque_text,
-               torque_constant_text);
+               torque_constant_text, invalid_frame_text, lost_link_text);
         /* 上面三个文本缓冲在打印前格式化。 */
     }
 
