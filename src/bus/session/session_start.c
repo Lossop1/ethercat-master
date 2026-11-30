@@ -551,11 +551,6 @@ emaster_control_session_status_t emaster_soem_session_start(emaster_soem_session
                 continue;
             }
             session->report->op_reached = true;
-            /*
-             * 归因基线：进 OP 后各从站自己的错误计数。短帧出现时再读一次求差，
-             * 才能指出是哪一台没计满——工作计数器本身只有总和。
-             */
-            emaster_soem_session_wkc_baseline_capture(session);
             slice_start_valid = clock_gettime(CLOCK_MONOTONIC, &slice_start) == 0;
             ++session->report->handover_exchanges;
 

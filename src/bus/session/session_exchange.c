@@ -424,7 +424,13 @@ static void wkc_attribution_snapshot(emaster_soem_session_t *session)
     uint16_t slave;
     uint8_t count = 0U;
 
+    /*
+     * 第一次错误只用来建立基线：此前在 OP 交接点采基线会干扰 handover（实测
+     * 主站因此进不了 OP），所以改成错误发生时惰性建立——第一次错误只记基线，
+     * 从第二次起才能给出增量。
+     */
     if (!session->wkc_baseline_valid) {
+        emaster_soem_session_wkc_baseline_capture(session);
         return;
     }
     for (slave = 1U; slave <= (uint16_t)session->context.slavecount && slave <= 16U; ++slave) {
