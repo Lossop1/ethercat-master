@@ -370,10 +370,11 @@ static uint32_t clamp_u32(uint64_t value)
  *   0x0134 AL 状态码
  * 基线在进 OP 后采一次；短帧发生时再采一次并求差，差值非零的那台就是嫌疑。
  */
-static void read_slave_error_counters(emaster_soem_session_t *session, uint16_t slave,
-                                      uint32_t *invalid_frames, uint32_t *lost_link,
-                                      uint16_t *al_code)
+static uint8_t read_slave_error_counters(emaster_soem_session_t *session, uint16_t slave,
+                                        uint32_t *invalid_frames, uint32_t *lost_link,
+                                        uint16_t *al_code)
 {
+    uint8_t mask = 0U;
     uint32_t invalid_value = 0U;
     uint32_t lost_value = 0U;
     uint16_t al_value = 0U;
@@ -382,15 +383,19 @@ static void read_slave_error_counters(emaster_soem_session_t *session, uint16_t 
     if (ecx_FPRD(&session->context.port, address, ECT_REG_RXERR, &invalid_value,
                  sizeof(invalid_value), EC_TIMEOUTRET) > 0) {
         *invalid_frames = etohl(invalid_value);
+        mask |= 0x01U;
     }
     if (ecx_FPRD(&session->context.port, address, ECT_REG_LLCNT, &lost_value,
                  sizeof(lost_value), EC_TIMEOUTRET) > 0) {
         *lost_link = etohl(lost_value);
+        mask |= 0x02U;
     }
     if (ecx_FPRD(&session->context.port, address, ECT_REG_ALSTATCODE, &al_value,
                  sizeof(al_value), EC_TIMEOUTRET) > 0) {
         *al_code = etohs(al_value);
+        mask |= 0x04U;
     }
+    return mask;
 }
 
 void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session)
@@ -405,7 +410,7 @@ void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session)
         uint32_t lost_value = 0U;
         uint16_t al_value = 0U;
 
-        read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
+        (void)read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
         session->wkc_baseline_invalid[slave - 1U] = invalid_value;
         session->wkc_baseline_lost_link[slave - 1U] = lost_value;
         session->wkc_baseline_al_code[slave - 1U] = al_value;
@@ -427,8 +432,10 @@ static void wkc_attribution_snapshot(emaster_soem_session_t *session)
         uint32_t lost_value = 0U;
         uint16_t al_value = 0U;
 
-        read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
+        const uint8_t mask =
+            read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
         session->report->wkc_attribution[count].slave_position = slave;
+        session->report->wkc_attribution[count].read_mask = mask;
         session->report->wkc_attribution[count].al_status_code = al_value;
         session->report->wkc_attribution[count].invalid_frame_total = invalid_value;
         session->report->wkc_attribution[count].lost_link_total = lost_value;

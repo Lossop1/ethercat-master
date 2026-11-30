@@ -1266,6 +1266,8 @@ typedef struct
     struct emaster_wkc_attribution_entry {
         uint16_t slave_position;
         uint16_t al_status_code;
+        /* bit0=0x0300 读到、bit1=0x0310 读到、bit2=AL 状态码读到。0 表示读失败。 */
+        uint8_t read_mask;
         uint32_t invalid_frame_total;
         uint32_t lost_link_total;
         uint32_t invalid_frame_delta;

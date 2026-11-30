@@ -1668,13 +1668,14 @@ bool emaster_run_report_write(FILE *stream,
 
         REQUIRE_WRITE(fprintf(stream,
                               "%s{\"position\":%u,\"al_status_code\":\"0x%04X\","
-                              "\"invalid_frame_total\":%" PRIu32 ","
+                              "\"read_mask\":\"0x%02X\",\"invalid_frame_total\":%" PRIu32 ","
                               "\"lost_link_total\":%" PRIu32 ","
                               "\"invalid_frame_delta\":%" PRIu32 ","
                               "\"lost_link_delta\":%" PRIu32 "}",
                               index == 0U ? "" : ",",
                               (unsigned)entry->slave_position,
                               (unsigned)entry->al_status_code,
+                              (unsigned)entry->read_mask,
                               entry->invalid_frame_total,
                               entry->lost_link_total,
                               entry->invalid_frame_delta,
