@@ -662,7 +662,28 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
         session->last_send_end_ns = send_end_ns;
         session->last_send_end_valid = true;
     }
-    session->report->actual_wkc = ecx_receive_processdata(&session->context, frame_timeout_us);
+    {
+        /* 收包计时：只取两次单调时钟，不写 I/O。 */
+        struct timespec receive_call_start;
+        struct timespec receive_call_end;
+        uint64_t receive_call_us = 0U;
+
+        (void)clock_gettime(CLOCK_MONOTONIC, &receive_call_start);
+        session->report->actual_wkc =
+            ecx_receive_processdata(&session->context, frame_timeout_us);
+        (void)clock_gettime(CLOCK_MONOTONIC, &receive_call_end);
+        {
+            const uint64_t start_ns = (uint64_t)receive_call_start.tv_sec * UINT64_C(1000000000) +
+                                      (uint64_t)receive_call_start.tv_nsec;
+            const uint64_t end_ns = (uint64_t)receive_call_end.tv_sec * UINT64_C(1000000000) +
+                                    (uint64_t)receive_call_end.tv_nsec;
+            receive_call_us = (end_ns - start_ns) / 1000U;
+        }
+        session->wkc_trace[session->wkc_trace_head].exchange = session->exchange;
+        session->wkc_trace[session->wkc_trace_head].receive_us = (uint32_t)receive_call_us;
+        session->wkc_trace[session->wkc_trace_head].wkc = session->report->actual_wkc;
+        session->wkc_trace_head = (uint8_t)((session->wkc_trace_head + 1U) % 64U);
+    }
     /*
      * 故障注入：把指定交换号伪装成"整帧未回"。默认 0、不设变量时不进入这个分支，
      * 健康路径上只多一次比较。用来在真机上验证"缺口恢复后读 AL"——断链路的实验
@@ -878,6 +899,8 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
          * 长时运行证据无法与"从站掉出 OP"的现场证据互相印证。
          */
         bool is_no_frame = session->report->actual_wkc <= 0;
+        /* 出错就把最近 64 拍收包打点交给观测线程打出来（本线程不写 I/O）。 */
+        session->wkc_trace_dump = true;
         if (is_no_frame) {
             /*
              * 会话级哨兵，不是"本连续段的第一次"。此前用

@@ -158,6 +158,18 @@ typedef struct {
      * 待处理标志，真正的读由观测线程完成。
      */
     bool wkc_attribution_enabled;
+    /*
+     * 收包打点：每拍记 (交换号, 收包耗时, WKC)，环形覆盖最近 64 拍。
+     * 出现短帧/整帧缺失时置 dump 标志，由观测线程把这一圈打出来——打点本身
+     * 不能写 I/O（在实时线程里）。
+     */
+    struct {
+        uint64_t exchange;
+        uint32_t receive_us;
+        int32_t wkc;
+    } wkc_trace[64];
+    uint8_t wkc_trace_head;
+    volatile bool wkc_trace_dump;
     /* 基线采样请求：交接窗口里不能做寄存器读（实测会丢整帧），交给观测线程首轮。 */
     volatile bool wkc_baseline_pending;
     volatile bool wkc_attribution_pending;

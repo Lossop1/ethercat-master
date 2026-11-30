@@ -790,6 +790,21 @@ static void *observer_thread_func(void *arg)
         /* 命令口的 AL 状态读。与 SDO 同一个理由放在停止检查之前：即使线程马上要
          * 退出，等待方也要拿到一个明确的完成代次。 */
         observer_service_al_request(session, &al_serviced_generation);
+        /* 收包打点：出错时把最近 64 拍的 (交换号, 收包耗时, WKC) 打到 stderr。 */
+        if (session->wkc_trace_dump) {
+            session->wkc_trace_dump = false;
+            fprintf(stderr, "[WKC-TRACE] 最近 64 拍：exchange receive_us wkc\n");
+            for (size_t offset = 0U; offset < 64U; ++offset) {
+                const size_t index = (session->wkc_trace_head + offset) % 64U;
+                if (session->wkc_trace[index].exchange == 0U) {
+                    continue;
+                }
+                fprintf(stderr, "[WKC-TRACE] %llu %u %d\n",
+                        (unsigned long long)session->wkc_trace[index].exchange,
+                        (unsigned)session->wkc_trace[index].receive_us,
+                        (int)session->wkc_trace[index].wkc);
+            }
+        }
 
         if (!session->observer_running)
         {
