@@ -563,9 +563,11 @@ static void observation_read_sensor_sample(
         return;
     }
     do {
-        before = session->sensor_sample_seq;
+        before = atomic_load_explicit(&session->sensor_sample_seq, memory_order_acquire);
         *out = session->sensor_sample;
-        after = session->sensor_sample_seq;
+        /* acquire 屏障挡住"把样本复制挪到第二次读之后"的编译器重排。 */
+        atomic_thread_fence(memory_order_acquire);
+        after = atomic_load_explicit(&session->sensor_sample_seq, memory_order_relaxed);
         ++attempts;
     } while (((before & 1U) != 0U || before != after) && attempts < 8);
     if ((before & 1U) != 0U || before != after) {

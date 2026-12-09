@@ -871,6 +871,8 @@ typedef struct
 
 /* 运行时故障现场记录的轴数上限，与过程映像和外部目标缓冲保持一致。 */
 #define EMASTER_RUNTIME_FAILURE_MAX_AXES 16U
+/* 报告的传感器段容量：与拓扑生成器的 EMASTER_TOPOLOGY_SENSORS_CAPACITY 一致。 */
+#define EMASTER_CONTROL_SESSION_MAX_SENSORS 16U
 
 /*
  * 首次运行时故障现场。first_cycle_failure 只覆盖周期交换自身的失败；多轴协调器、
@@ -1255,10 +1257,9 @@ typedef struct
     uint64_t wkc_short_frame_window_max;
     uint64_t wkc_no_frame_window_max;
     /*
-     * WKC 归因：工作计数器是"整帧一个总和"，少 2 只知道有从站没计满，不知道是谁。
-     * 发生短帧时快照各从站自己的错误计数（0x0300 无效帧 / 0x0310 逐端口丢链 /
-     * 0x0134 AL 状态码），与 OP 刚到达时的基线相减——谁跳了就是谁。
-     * 只在一次错误簇的首拍做，不在正常路径上。
+     * WKC 归因字段：**当前不采集**，taken 恒为 false。曾经试过在启动/错误路径读
+     * 各从站计数器（0x0300/0x0310/0x0134），会给启动窗口带进整帧缺失，实测进不了
+     * OP；要做需要单开一轮、用独立数据报读。字段保留，避免报告 schema 再变一次。
      */
     bool wkc_attribution_taken;
     uint64_t wkc_attribution_exchange;
@@ -1602,7 +1603,8 @@ typedef struct
      * BUS_TOPOLOGY 泛化文案——而报告是事后唯一能翻的东西。
      */
     size_t sensor_count;
-    emaster_control_session_sensor_result_t sensors[8];
+    /* 与拓扑容量一致（生成器 EMASTER_TOPOLOGY_SENSORS_CAPACITY = 16）。 */
+    emaster_control_session_sensor_result_t sensors[EMASTER_CONTROL_SESSION_MAX_SENSORS];
     emaster_run_audit_t audit;
 } emaster_control_session_report_t;
 

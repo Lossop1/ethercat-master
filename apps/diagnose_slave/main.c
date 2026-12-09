@@ -350,14 +350,14 @@ int main(int argc, char *argv[])
             {
                 uint32_t value = 0U;
 
-                if (ecx_FPRD(&context.port, slave->configadr, ECT_REG_RXERR, &value,
-                             sizeof(value), EC_TIMEOUTRET) > 0) {
+                if (ecx_FPRD(&context.port, slave->configadr, ECT_REG_RXERR,
+                             (uint16_t)sizeof(value), &value, EC_TIMEOUTRET) > 0) {
                     invalid_frame_counter = etohl(value);
                     invalid_frame_read = true;
                 }
                 value = 0U;
-                if (ecx_FPRD(&context.port, slave->configadr, ECT_REG_LLCNT, &value,
-                             sizeof(value), EC_TIMEOUTRET) > 0) {
+                if (ecx_FPRD(&context.port, slave->configadr, ECT_REG_LLCNT,
+                             (uint16_t)sizeof(value), &value, EC_TIMEOUTRET) > 0) {
                     lost_link_counter = etohl(value);
                     lost_link_read = true;
                 }
@@ -550,9 +550,10 @@ int main(int argc, char *argv[])
         format_u32(lost_link_text, sizeof(lost_link_text), lost_link_read,
                    lost_link_counter);
         if (torque_constant_read) {
-            double value;
+            /* 对象是 Float32；uint32 只是中转。按 4 字节还原，不能按 double 读 8 字节。 */
+            float value;
             memcpy(&value, &torque_constant_bits, sizeof(value));
-            snprintf(torque_constant_text, sizeof(torque_constant_text), "%.6f", value);
+            snprintf(torque_constant_text, sizeof(torque_constant_text), "%.6f", (double)value);
         } else {
             snprintf(torque_constant_text, sizeof(torque_constant_text), "na");
         }

@@ -383,7 +383,7 @@ if __name__ == "__main__":
 
 
 SENSOR_ENTRY_BYTES = 8
-MAX_SENSORS = 8
+MAX_SENSORS = 16  # 与 include/emaster/observation/wire.h 及拓扑容量一致
 SENSOR_FLAG_VALID = 0x0001
 SENSOR_FLAG_STALE = 0x0002
 SENSOR_FLAG_MISSING = 0x0004

@@ -67,8 +67,12 @@ typedef struct {
      * 样本是纯快照，读到"上一拍的值"不影响正确性（时标随之一起读）。
      */
     emaster_observation_wire_sensor_sample_t sensor_sample;
-    /* 样本的版本号：写前后各加一（奇数表示正在写），读者据此避撕裂。 */
-    uint32_t sensor_sample_seq;
+    /*
+     * 样本的版本号：写前后各加一（奇数表示正在写），读者据此避撕裂。
+     * 写端是周期线程、读端是观测线程，所以必须是原子类型：普通 uint32_t 下
+     * 编译器可以复用或重排两次读，before==after 也挡不住半新半旧的样本。
+     */
+    _Atomic uint32_t sensor_sample_seq;
     emaster_control_session_report_t *report;
     ecx_contextt context;
     pthread_mutex_t error_ring_mutex;
@@ -149,16 +153,6 @@ typedef struct {
     /* WKC 错误恢复计数器。连续段用联合计数，累计量改由下面两个滑动窗口承担。 */
     uint64_t wkc_consecutive_errors;
     /*
-     * WKC 归因用的基线：OP 刚到达时各从站自己的错误计数。短帧发生时再读一次，
-     * 相减即可指出"谁的计数器跳了"。基线只在第一次进 OP 时采，之后不变。
-     */
-    /*
-     * 归因不能在做过程数据的实时线程里读寄存器：观测线程同时在用同一个 SOEM
-     * 上下文做 SDO 读，两处并发会撞车（2026-11-30 实测段错误）。实时线程只置
-     * 待处理标志，真正的读由观测线程完成。
-     */
-    bool wkc_attribution_enabled;
-    /*
      * 收包打点：每拍记 (交换号, 收包耗时, WKC)，环形覆盖最近 64 拍。
      * 出现短帧/整帧缺失时置 dump 标志，由观测线程把这一圈打出来——打点本身
      * 不能写 I/O（在实时线程里）。
@@ -170,14 +164,6 @@ typedef struct {
     } wkc_trace[64];
     uint8_t wkc_trace_head;
     volatile bool wkc_trace_dump;
-    /* 基线采样请求：交接窗口里不能做寄存器读（实测会丢整帧），交给观测线程首轮。 */
-    volatile bool wkc_baseline_pending;
-    volatile bool wkc_attribution_pending;
-    uint64_t wkc_attribution_pending_exchange;
-    bool wkc_baseline_valid;
-    uint32_t wkc_baseline_invalid[16];
-    uint32_t wkc_baseline_lost_link[16];
-    uint16_t wkc_baseline_al_code[16];
     /*
      * 整帧缺失（actual_wkc <= 0）单独一套计数：它与"帧回来了但短"成因不同
      * （链路/调度 vs 从站不在 OP），阈值也各自配置，混用会让两类故障互相掩盖。
@@ -496,13 +482,5 @@ bool emaster_soem_session_map_topology(
     emaster_soem_session_t *session,
     int slave_count,
     emaster_discovered_slave_t *discovered);
-
-/*
- * WKC 归因：进 OP 后采一次各从站的错误计数基线；短帧出现时再采一次并求差。
- * 两者都只读寄存器，不在正常周期路径上。
- */
-void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session);
-/* 观测线程调用：消费一次归因请求（实时线程只置标志，不做 I/O）。 */
-void emaster_soem_session_wkc_attribution_finalize(emaster_soem_session_t *session);
 
 #endif

@@ -164,8 +164,16 @@ bool emaster_observation_wire_decode_header(const uint8_t *buffer,
  * reserved 让每个条目起点 8 字节对齐：raw 是任意字节串，不对齐时后续条目的 u16
  * 会落在奇数偏移上，逐字节读写虽正确，但调试工具按结构体看会错位。
  */
-#define EMASTER_OBSERVATION_WIRE_MAX_SENSORS 8U
+#define EMASTER_OBSERVATION_WIRE_MAX_SENSORS 16U
 #define EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX 64U
+/* 条目头：position / flags / bytes / reserved，各 u16。 */
+#define EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES 8U
+/* 最坏情况：满条数且每条都带满载荷。服务端据此分配发送缓冲。 */
+#define EMASTER_OBSERVATION_WIRE_SENSOR_MESSAGE_MAX_BYTES                         \
+    (EMASTER_OBSERVATION_WIRE_HEADER_BYTES +                                      \
+     EMASTER_OBSERVATION_WIRE_MAX_SENSORS *                                       \
+         (EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES +                    \
+          EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX))
 #define EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_VALID 0x0001U
 #define EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_STALE 0x0002U
 #define EMASTER_OBSERVATION_WIRE_SENSOR_FLAG_MISSING 0x0004U

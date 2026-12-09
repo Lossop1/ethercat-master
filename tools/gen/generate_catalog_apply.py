@@ -351,7 +351,7 @@ def render(values: list[dict[str, Any]]) -> str:
         "    char leaf[EMASTER_KEY_CAPACITY];",
         "    emaster_pdo_set_profile_t *sets;",
         "    emaster_slow_telemetry_t *telemetry;",
-        "    int8_t *modes;",
+        "    int8_t *modes = NULL;",
         "    size_t index;",
         "    size_t count;",
         "    uint32_t number = 0U;",

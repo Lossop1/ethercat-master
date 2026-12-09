@@ -391,12 +391,6 @@ emaster_control_session_status_t emaster_soem_control_session(
             policy_id = "default";
         }
         session->error_recovery_policy = emaster_error_recovery_policy_by_id(policy_id);
-        /* WKC 归因在错误拍要读 12 个寄存器，实测会触发内核 RT 限流，默认关。 */
-        {
-            const char *attribution = getenv("EMASTER_WKC_ATTRIBUTION");
-            session->wkc_attribution_enabled =
-                attribution != NULL && attribution[0] == '1';
-        }
         /* 策略未找到时使用 NULL，exchange 逻辑将采用保守默认行为（首次错误即停机） */
     }
     /*

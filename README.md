@@ -264,7 +264,7 @@ sudo timeout 3 nc -U /tmp/emaster-<部署ID>.sock <<< topology
 
 观测口是独立的只读 unix 套接字 `/tmp/emaster-<部署ID>-obs.sock`，**默认建**；设 `EMASTER_OBSERVATION=0` 关闭。
 
-**主站认的环境变量只有这 9 个。**
+**主站认的环境变量只有这 12 个。**
 
 | 变量 | 作用 |
 | --- | --- |
@@ -278,6 +278,7 @@ sudo timeout 3 nc -U /tmp/emaster-<部署ID>.sock <<< topology
 | `EMASTER_CMD_SERVER_VERBOSE` | 命令服务器详细日志 |
 | `EMASTER_NO_FIRST_MISMATCH_AL_READ` | 首次不符时不读 AL |
 | `EMASTER_RECORDER` | 设了就用它拉起运行记录器（值是一条命令前缀），默认不拉起 |
+| `EMASTER_RECORDINGS_DIR` | 记录器输出目录，默认 `runtime/recordings` |
 | `EMASTER_FAULT_DROP_AT` | **仅测试**：把指定交换号伪装成整帧未回，用于验证缺口恢复路径 |
 
 设了 `EMASTER_OBSERVER_VERBOSE=1` 时，观测线程每约 1 秒在 stderr 打一条：
@@ -478,12 +479,12 @@ sudo bash -c 'ulimit -r unlimited; exec \
 
 | 项 | default | strict | tolerant |
 | --- | ---: | ---: | ---: |
-| WKC 不符（连续 / 窗口内累计） | 5 / 50 | 3 / 20 | 10 / 100 |
-| 整帧缺失（连续 / 窗口内累计） | 5 / 50 | 3 / 20 | 10 / 100 |
-| 截止期错失（连续） | 10 | 关（首次即停） | 关（首次即停） |
+| WKC 不符（连续 / 窗口内累计） | 20 / 200 | 3 / 20 | 10 / 100 |
+| 整帧缺失（连续 / 窗口内累计） | 20 / 200 | 3 / 20 | 10 / 100 |
+| 截止期错失（连续） | 50 | 关（首次即停） | 关（首次即停） |
 | DC 迟到 | 关 | 关 | 关 |
 
-`deadline_recovery.enabled=false` 时不做恢复：**首次截止期错失就锁存停机**，表里的 5/20 不生效。`AL` 降级自动恢复与 `CiA402` 故障自动复位是保留键，代码未实现，开关不产生行为。
+`deadline_recovery.enabled=false` 时不做恢复：**首次截止期错失就锁存停机**，表里的连续阈值不生效。`AL` 降级自动恢复与 `CiA402` 故障自动复位是保留键，代码未实现，开关不产生行为。
 
 ### 目标被拒
 

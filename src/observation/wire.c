@@ -419,7 +419,8 @@ bool emaster_observation_wire_encode_sensor(const emaster_observation_wire_senso
         {
             return false;
         }
-        total += 8U + (size_t)sample->sensors[index].bytes;
+        total += EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES +
+                 (size_t)sample->sensors[index].bytes;
     }
     if (capacity < total || total > (size_t)UINT16_MAX)
     {
@@ -449,8 +450,10 @@ bool emaster_observation_wire_encode_sensor(const emaster_observation_wire_senso
         wire_store_u16(buffer, offset + 2U, sensor->flags);
         wire_store_u16(buffer, offset + 4U, sensor->bytes);
         wire_store_u16(buffer, offset + 6U, 0U);
-        memcpy(buffer + offset + 8U, sensor->payload, (size_t)sensor->bytes);
-        offset += 8U + (size_t)sensor->bytes;
+        memcpy(buffer + offset + EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES,
+               sensor->payload, (size_t)sensor->bytes);
+        offset += EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES +
+                  (size_t)sensor->bytes;
     }
     *written = total;
     return true;
@@ -499,7 +502,7 @@ bool emaster_observation_wire_decode_sensor(const uint8_t *buffer,
         emaster_observation_wire_sensor_t *sensor = &sample->sensors[index];
         size_t payload_bytes;
 
-        if (offset + 8U > length)
+        if (offset + EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES > length)
         {
             return false;
         }
@@ -508,12 +511,14 @@ bool emaster_observation_wire_decode_sensor(const uint8_t *buffer,
         sensor->bytes = wire_load_u16(buffer, offset + 4U);
         payload_bytes = (size_t)sensor->bytes;
         if (payload_bytes > EMASTER_OBSERVATION_WIRE_SENSOR_PAYLOAD_MAX ||
-            offset + 8U + payload_bytes > length)
+            offset + EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES + payload_bytes > length)
         {
             return false;
         }
-        memcpy(sensor->payload, buffer + offset + 8U, payload_bytes);
-        offset += 8U + payload_bytes;
+        memcpy(sensor->payload,
+               buffer + offset + EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES,
+               payload_bytes);
+        offset += EMASTER_OBSERVATION_WIRE_SENSOR_ENTRY_HEADER_BYTES + payload_bytes;
     }
     return offset == length;
 }

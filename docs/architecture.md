@@ -171,9 +171,9 @@ CSP 的最小产品入口必须把**位置目标输入**和**周期 PDO 发送**
 
 | 块 | 默认 | 含义 |
 | --- | --- | --- |
-| `wkc_recovery` | **连续 5**、60 秒窗口内 50 | 短帧 |
+| `wkc_recovery` | **连续 20**、60 秒窗口内 200 | 短帧 |
 | `no_frame_recovery` | 同上 | 整帧未回 |
-| `deadline_recovery` | 连续 10 | 周期截止点错失 |
+| `deadline_recovery` | 连续 50 | 周期截止点错失 |
 | `dc_late_recovery` | 默认 `enabled=false` | 已实现，默认关（有阈值判据，开即生效） |
 | `al_state_recovery` / `cia402_fault_recovery` | 默认 `enabled=false` | 保留键，运行期不读取，开关不产生行为 |
 

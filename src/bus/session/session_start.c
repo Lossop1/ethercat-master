@@ -655,9 +655,10 @@ emaster_control_session_status_t emaster_soem_session_start(emaster_soem_session
     }
 
     /*
-     * WKC 归因暂不启用：基线采样无论放在交接点还是交接后，都会把整帧缺失
-     * 带进启动窗口（实测直接进不了 OP）。要恢复归因，需要在单独一轮里做，
+     * WKC 归因暂不实现：基线采样无论放在交接点还是交接后，都会把整帧缺失
+     * 带进启动窗口（实测直接进不了 OP）。要实现，需要在单独一轮里做，
      * 并且用独立的数据报读各从站计数器，而不是在启动/错误路径上插 FPRD。
+     * 报告里的 wkc_attribution 字段保留为"未采集"。
      */
 
     return EMASTER_CONTROL_SESSION_OK;

@@ -371,7 +371,8 @@ def inspect(path):
         handle.seek(-TRAILER.size, os.SEEK_END)
         tail = handle.read(TRAILER.size)
         complete = tail[0:2] == TRAILER_MAGIC and (tail[3] & 1) == 1 if len(tail) == TRAILER.size else False
-        print(f"部署={dep.rstrip(b'\0').decode('utf-8', 'replace')} 轴数={axis_count} "
+        dep_text = dep.rstrip(b'\0').decode('utf-8', 'replace')
+        print(f"部署={dep_text} 轴数={axis_count} "
               f"字节={size} 开始={unix} 完整={'是' if complete else '否'}")
     return 0
 

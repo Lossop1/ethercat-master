@@ -307,16 +307,33 @@ static emaster_position_target_source_result_t position_target_source(
             if (has_external_targets) {
                 for (i = 0; i < axis_count && i < EMASTER_EXTERNAL_TARGET_MAX_AXES; i++) {
                     /*
-                     * 冻结：主站把该轴钉在冻住那一刻的实际位置，期间不采纳客户端目标。
-                     * 其它量一律不给（力矩/速度前馈为 0、Kp/Kd 沿用运行方案里的固定值），
-                     * 与"守住当前位置"这一个意图保持一致。
+                     * 冻结：主站不再采纳客户端目标，期间由主站给值。
+                     *
+                     * 主量按该轴声明的量给：位置轴钉在冻结那一刻的实际位置；速度轴与
+                     * 力矩轴给 0（停 / 不出力）——把位置计数塞进速度或力矩的目标格，
+                     * 在 CSV 下就是一条巨速指令。CST 下零力矩不保持位置（位置环不工作），
+                     * 这一点属于该模式本身的限制，不是这里能补的。
+                     *
+                     * 前馈必须显式写 0 并置 present：写 present=false 只是“这一拍不更新”，
+                     * 过程映像里仍是冻结前那个非零力矩/速度，下一拍照旧发出去。
+                     * Kp/Kd 不给，沿用冻结前最后一条（MIT 保持刚度靠它）。
                      */
                     if (buf->frozen) {
-                        targets[i].value = buf->frozen_positions[i];
+                        switch (axis_quantities[i]) {
+                        case EMASTER_MODE_QUANTITY_VELOCITY:
+                        case EMASTER_MODE_QUANTITY_TORQUE:
+                            targets[i].value = 0;
+                            break;
+                        case EMASTER_MODE_QUANTITY_POSITION:
+                        case EMASTER_MODE_QUANTITY_NONE:
+                        default:
+                            targets[i].value = buf->frozen_positions[i];
+                            break;
+                        }
                         targets[i].torque = 0;
-                        targets[i].torque_present = false;
+                        targets[i].torque_present = true;
                         targets[i].velocity = 0;
-                        targets[i].velocity_present = false;
+                        targets[i].velocity_present = true;
                         targets[i].kp = 0;
                         targets[i].kd = 0;
                         targets[i].kp_present = false;
@@ -850,7 +867,11 @@ int main(int argc, char **argv) {
         for (mode_index = 0U; mode_index < EMASTER_EXTERNAL_TARGET_MAX_AXES; ++mode_index) {
             expected_modes[mode_index] = EMASTER_SETPOINT_MODE_UNCHECKED;
         }
-        for (mode_index = 0U; mode_index < plan.axis_count; ++mode_index) {
+        /* 数组容量先于 plan.axis_count 收口：轴数超限时下面本来就不建通道，
+         * 这里越界写只会把栈弄坏。 */
+        for (mode_index = 0U;
+             mode_index < plan.axis_count && mode_index < EMASTER_EXTERNAL_TARGET_MAX_AXES;
+             ++mode_index) {
             if (plan.axes[mode_index].operation_mode != NULL) {
                 expected_modes[mode_index] = plan.axes[mode_index].operation_mode->value;
             }

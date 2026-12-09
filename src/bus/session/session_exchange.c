@@ -362,99 +362,6 @@ static uint32_t clamp_u32(uint64_t value)
     return value > UINT32_MAX ? UINT32_MAX : (uint32_t)value;
 }
 
-/*
- * WKC 归因：工作计数器是整帧一个总和，无法区分哪台从站没计满。
- * 这里读每个从站自己的 ESC 计数寄存器：
- *   0x0300 无效帧计数（4 字节，逐端口/逐原因由 ESC 定义）
- *   0x0310 丢链计数（4 字节，逐端口）
- *   0x0134 AL 状态码
- * 基线在进 OP 后采一次；短帧发生时再采一次并求差，差值非零的那台就是嫌疑。
- */
-static uint8_t read_slave_error_counters(emaster_soem_session_t *session, uint16_t slave,
-                                        uint32_t *invalid_frames, uint32_t *lost_link,
-                                        uint16_t *al_code)
-{
-    uint8_t mask = 0U;
-    uint32_t invalid_value = 0U;
-    uint32_t lost_value = 0U;
-    uint16_t al_value = 0U;
-    const uint16_t address = session->context.slavelist[slave].configadr;
-
-    if (ecx_FPRD(&session->context.port, address, ECT_REG_RXERR, &invalid_value,
-                 sizeof(invalid_value), EC_TIMEOUTRET) > 0) {
-        *invalid_frames = etohl(invalid_value);
-        mask |= 0x01U;
-    }
-    if (ecx_FPRD(&session->context.port, address, ECT_REG_LLCNT, &lost_value,
-                 sizeof(lost_value), EC_TIMEOUTRET) > 0) {
-        *lost_link = etohl(lost_value);
-        mask |= 0x02U;
-    }
-    if (ecx_FPRD(&session->context.port, address, ECT_REG_ALSTATCODE, &al_value,
-                 sizeof(al_value), EC_TIMEOUTRET) > 0) {
-        *al_code = etohs(al_value);
-        mask |= 0x04U;
-    }
-    return mask;
-}
-
-void emaster_soem_session_wkc_baseline_capture(emaster_soem_session_t *session)
-{
-    uint16_t slave;
-
-    if (session->context.slavecount <= 0 || session->wkc_baseline_valid) {
-        return;
-    }
-    for (slave = 1U; slave <= (uint16_t)session->context.slavecount && slave <= 16U; ++slave) {
-        uint32_t invalid_value = 0U;
-        uint32_t lost_value = 0U;
-        uint16_t al_value = 0U;
-
-        (void)read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
-        session->wkc_baseline_invalid[slave - 1U] = invalid_value;
-        session->wkc_baseline_lost_link[slave - 1U] = lost_value;
-        session->wkc_baseline_al_code[slave - 1U] = al_value;
-    }
-    session->wkc_baseline_valid = true;
-}
-
-/*
- * 停机后调用（实时线程已停、观测线程已 join）：读各从站错误计数并与基线相减。
- *
- * 为什么在这里做：错误发生时读寄存器会把实时线程推进内核 RT 限流并导致崩溃；
- * 会话结束时全机单线程，读 12 个寄存器没有任何并发风险。
- * 语义：给的是"本会话期间各从站计数器的增量"，不是"某一次错误的现场"。
- */
-void emaster_soem_session_wkc_attribution_finalize(emaster_soem_session_t *session)
-{
-    uint16_t slave;
-    uint8_t count = 0U;
-
-    if (!session->wkc_baseline_valid || session->context.slavecount <= 0) {
-        return;
-    }
-    for (slave = 1U; slave <= (uint16_t)session->context.slavecount && slave <= 16U; ++slave) {
-        uint32_t invalid_value = 0U;
-        uint32_t lost_value = 0U;
-        uint16_t al_value = 0U;
-        const uint8_t mask =
-            read_slave_error_counters(session, slave, &invalid_value, &lost_value, &al_value);
-
-        session->report->wkc_attribution[count].slave_position = slave;
-        session->report->wkc_attribution[count].read_mask = mask;
-        session->report->wkc_attribution[count].al_status_code = al_value;
-        session->report->wkc_attribution[count].invalid_frame_total = invalid_value;
-        session->report->wkc_attribution[count].lost_link_total = lost_value;
-        session->report->wkc_attribution[count].invalid_frame_delta =
-            invalid_value - session->wkc_baseline_invalid[slave - 1U];
-        session->report->wkc_attribution[count].lost_link_delta =
-            lost_value - session->wkc_baseline_lost_link[slave - 1U];
-        ++count;
-    }
-    session->report->wkc_attribution_count = count;
-    session->report->wkc_attribution_taken = true;
-}
-
 static emaster_control_session_status_t fail_exchange(emaster_soem_session_t *session,
                                                       emaster_audit_phase_t phase,
                                                       emaster_control_session_status_t status,
@@ -930,8 +837,7 @@ emaster_control_session_status_t emaster_soem_session_exchange(emaster_soem_sess
          */
         /*
          * 这里**不做任何 I/O**：在错误拍上读寄存器会把实时线程推到内核 RT 限流
-         * （dmesg: sched: RT throttling activated），随后会话中止。归因改在停机后
-         * 单线程阶段做（emaster_soem_session_wkc_attribution_finalize）。
+         * （dmesg: sched: RT throttling activated），随后会话中止。
          */
         /*
          * 通信缺口：只记账，不参与判据。缺口期间收不到任何从站数据，所以这里记的是

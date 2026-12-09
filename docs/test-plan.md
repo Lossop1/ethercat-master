@@ -326,9 +326,9 @@ evidence/_<SERIES>/
 
 | 块 | 默认 | 含义 |
 | --- | --- | --- |
-| `wkc_recovery` | **连续 5**、60 秒窗口内 50 | 短帧 |
+| `wkc_recovery` | **连续 20**、60 秒窗口内 200 | 短帧 |
 | `no_frame_recovery` | 同上 | 整帧未回 |
-| `deadline_recovery` | 连续 10 | 周期截止点错失 |
+| `deadline_recovery` | 连续 50 | 周期截止点错失 |
 | `al_state` / `cia402_fault` / `dc_late` | `enabled=false` | 未启用 |
 
 **判据是"连续"，不是"累计"。** 实测里"散落 2 次"跑完、"连续 5 次"中止，区别只在连续数上。

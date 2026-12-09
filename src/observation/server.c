@@ -174,7 +174,7 @@ static bool write_text(int fd, const char *text)
 static bool reply_sensor(emaster_observation_server_t *server, int fd)
 {
     emaster_observation_wire_sensor_sample_t sample;
-    uint8_t buffer[1024];
+    uint8_t buffer[EMASTER_OBSERVATION_WIRE_SENSOR_MESSAGE_MAX_BYTES];
     size_t written = 0U;
 
     memset(&sample, 0, sizeof(sample));
